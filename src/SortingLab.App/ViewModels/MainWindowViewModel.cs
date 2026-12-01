@@ -49,7 +49,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             case "external":
                 CurrentSection = ExternalSort;
                 SectionTitle = "Внешняя сортировка";
-                SectionSubtitle = "Natural Merge Sort: естественные серии, временные файлы и сохранение результата.";
+                SectionSubtitle = "Natural, Direct и Multiway Merge Sort: серии, временные файлы и сохранение результата.";
                 IsInternalSelected = false;
                 IsExternalSelected = true;
                 IsTextSelected = false;
@@ -58,7 +58,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             case "text":
                 CurrentSection = TextSort;
                 SectionTitle = "Сортировка текста и сравнение алгоритмов";
-                SectionSubtitle = "QuickSort и Radix Sort: частоты слов, замеры времени, таблица и график.";
+                SectionSubtitle = "QuickSort и Radix Sort: пошаговая визуализация, частоты слов, замеры времени и график.";
                 IsInternalSelected = false;
                 IsExternalSelected = false;
                 IsTextSelected = true;
