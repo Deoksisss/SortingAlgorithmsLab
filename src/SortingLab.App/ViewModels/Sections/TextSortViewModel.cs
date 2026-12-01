@@ -19,7 +19,7 @@ public sealed partial class TextSortViewModel : ObservableObject
 {
     private readonly FileDialogService _dialogs;
     private readonly List<FrequencyRowViewModel> _allFrequencies = new();
-    private readonly List<BenchmarkPoint> _benchmarkPoints = new();
+    private readonly List<ComplexitySeries> _benchmarkSeries = new();
     private readonly HashSet<int> _highlightedIndices = new();
     private string[] _words = Array.Empty<string>();
     private string[] _currentWords = Array.Empty<string>();
@@ -167,7 +167,7 @@ public sealed partial class TextSortViewModel : ObservableObject
 
     public ObservableCollection<BenchmarkRowViewModel> BenchmarkRows { get; } = new();
 
-    public IReadOnlyList<BenchmarkPoint> BenchmarkPoints => _benchmarkPoints;
+    public IReadOnlyList<ComplexitySeries> BenchmarkSeries => _benchmarkSeries;
 
     public AlgorithmDescriptor? AlgorithmInfo => SelectedAlgorithm?.Descriptor;
 
@@ -588,7 +588,7 @@ public sealed partial class TextSortViewModel : ObservableObject
         ErrorMessage = null;
         HasExperimentResults = false;
         BenchmarkRows.Clear();
-        _benchmarkPoints.Clear();
+        _benchmarkSeries.Clear();
         BenchmarkRevision++;
         ExperimentProgress = 0;
         ExperimentStatus = "Подготовка…";
@@ -622,8 +622,22 @@ public sealed partial class TextSortViewModel : ObservableObject
                     row.RadixSortMedianMs,
                     row.QuickSortMinMs,
                     row.RadixSortMinMs));
-                _benchmarkPoints.Add(new BenchmarkPoint(row.WordCount, row.QuickSortMedianMs, row.RadixSortMedianMs));
             }
+
+            _benchmarkSeries.Add(new ComplexitySeries(
+                "QuickSort",
+                "O(n log n)",
+                report.Rows
+                    .Select(row => new ComplexityPoint(row.WordCount, row.QuickSortMedianMs))
+                    .ToArray(),
+                0));
+            _benchmarkSeries.Add(new ComplexitySeries(
+                "Radix Sort",
+                "O(n · d)",
+                report.Rows
+                    .Select(row => new ComplexityPoint(row.WordCount, row.RadixSortMedianMs))
+                    .ToArray(),
+                1));
 
             HasExperimentResults = true;
             BenchmarkRevision++;

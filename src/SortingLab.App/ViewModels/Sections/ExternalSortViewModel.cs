@@ -5,8 +5,10 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SortingLab.App.Services;
 using SortingLab.App.ViewModels.Common;
+using SortingLab.App.Visualization;
 using SortingLab.Core.Abstractions;
 using SortingLab.Core.Algorithms.External;
+using SortingLab.Core.Benchmarking;
 using SortingLab.Core.Csv;
 using SortingLab.Core.Execution;
 using SortingLab.Core.Models;
@@ -19,10 +21,12 @@ public sealed partial class ExternalSortViewModel : ObservableObject
     private readonly FileDialogService _dialogs;
     private readonly Dictionary<int, CsvRecord> _recordsById = new();
     private readonly Dictionary<int, RecordRowViewModel> _rowsById = new();
+    private readonly List<ComplexitySeries> _benchmarkSeries = new();
     private CsvTable? _baseTable;
     private CsvTable? _filteredTable;
     private IReadOnlyList<CsvRecord>? _lastSortedRecords;
     private bool _suppressFilter;
+    private CancellationTokenSource? _experimentCancellation;
 
     [ObservableProperty]
     private ExternalAlgorithmChoice? _selectedAlgorithm;
@@ -108,6 +112,30 @@ public sealed partial class ExternalSortViewModel : ObservableObject
     [ObservableProperty]
     private bool _hasLoadError;
 
+    [ObservableProperty]
+    private string _experimentSizesText = "250, 500, 1000, 2000, 4000";
+
+    [ObservableProperty]
+    private decimal _experimentRepeats = 3;
+
+    [ObservableProperty]
+    private decimal _experimentSeed = 2024;
+
+    [ObservableProperty]
+    private string _experimentStatus = "Запустите эксперименты, чтобы построить график временной сложности.";
+
+    [ObservableProperty]
+    private double _experimentProgress;
+
+    [ObservableProperty]
+    private bool _isExperimentRunning;
+
+    [ObservableProperty]
+    private bool _hasExperimentResults;
+
+    [ObservableProperty]
+    private int _benchmarkRevision;
+
     public ExternalSortViewModel(FileDialogService dialogs)
     {
         _dialogs = dialogs;
@@ -168,9 +196,19 @@ public sealed partial class ExternalSortViewModel : ObservableObject
 
     public ObservableCollection<DirectionOption> Directions { get; }
 
+    public ObservableCollection<GrowthBenchmarkRowViewModel> BenchmarkRows { get; } = new();
+
+    public IReadOnlyList<ComplexitySeries> BenchmarkSeries => _benchmarkSeries;
+
     public PlaybackViewModel Playback { get; }
 
     public AlgorithmDescriptor? AlgorithmInfo => SelectedAlgorithm?.Descriptor;
+
+    public bool CanEditExperiments => !IsExperimentRunning && !Playback.IsActive;
+
+    public string ExperimentInfo =>
+        "Эксперимент выполняется на синтетических записях, независимо от загруженной таблицы. " +
+        "Каждый режим получает одинаковые данные; генерация не входит во время.";
 
     public IReadOnlyList<string> Headers => _filteredTable?.Headers ?? Array.Empty<string>();
 
@@ -315,6 +353,7 @@ public sealed partial class ExternalSortViewModel : ObservableObject
     public void Shutdown()
     {
         Playback.Shutdown();
+        _experimentCancellation?.Cancel();
     }
 
     private void SetTable(CsvTable table, string sourceName, string sourcePath, IReadOnlyList<string> warnings)
@@ -843,7 +882,125 @@ public sealed partial class ExternalSortViewModel : ObservableObject
         if (e.PropertyName is nameof(PlaybackViewModel.IsActive) or nameof(PlaybackViewModel.State))
         {
             IsInputEnabled = !Playback.IsActive;
+            OnPropertyChanged(nameof(CanEditExperiments));
+            RunExperimentsCommand.NotifyCanExecuteChanged();
         }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRunExperiments))]
+    private async Task RunExperimentsAsync()
+    {
+        var sizes = ParseSizes(ExperimentSizesText);
+        if (sizes.Count == 0)
+        {
+            ExperimentStatus = "Укажите размеры таблиц через запятую или пробел.";
+            return;
+        }
+
+        if (sizes.Any(size => size > 20000))
+        {
+            ExperimentStatus = "Максимальный размер таблицы в эксперименте — 20 000 записей.";
+            return;
+        }
+
+        var repeats = (int)Math.Clamp(ExperimentRepeats, 1, 20);
+        var seed = (int)Math.Clamp(ExperimentSeed, int.MinValue, int.MaxValue);
+        IsExperimentRunning = true;
+        HasExperimentResults = false;
+        BenchmarkRows.Clear();
+        _benchmarkSeries.Clear();
+        BenchmarkRevision++;
+        ExperimentProgress = 0;
+        ExperimentStatus = "Подготовка…";
+        _experimentCancellation = new CancellationTokenSource();
+        var token = _experimentCancellation.Token;
+
+        try
+        {
+            var progress = new Progress<GrowthBenchmarkProgress>(value =>
+            {
+                ExperimentProgress = value.TotalSteps == 0
+                    ? 0
+                    : value.CompletedSteps * 100.0 / value.TotalSteps;
+                ExperimentStatus = $"{value.Stage} · записей {value.Size:N0} · " +
+                                   $"{value.CompletedSteps}/{value.TotalSteps}";
+            });
+
+            var runner = new ExternalBenchmarkRunner();
+            var report = await Task.Run(
+                () => runner.RunAsync(
+                    new ExternalBenchmarkOptions(sizes, repeats, WarmupRuns: 1, Seed: seed),
+                    progress,
+                    token),
+                token);
+
+            foreach (var row in report.Rows)
+            {
+                BenchmarkRows.Add(new GrowthBenchmarkRowViewModel(row.Size, row.Timings));
+            }
+
+            BuildSeries(report.Rows);
+            HasExperimentResults = true;
+            BenchmarkRevision++;
+            ExperimentProgress = 100;
+            ExperimentStatus = $"Готово. Размеров: {report.Rows.Count}; медиана из {report.Repeats} замеров.";
+        }
+        catch (OperationCanceledException)
+        {
+            ExperimentStatus = "Эксперименты отменены.";
+        }
+        catch (Exception exception)
+        {
+            ExperimentStatus = $"Ошибка экспериментов: {exception.Message}";
+        }
+        finally
+        {
+            IsExperimentRunning = false;
+            _experimentCancellation?.Dispose();
+            _experimentCancellation = null;
+        }
+    }
+
+    [RelayCommand]
+    private void CancelExperiments() => _experimentCancellation?.Cancel();
+
+    private void BuildSeries(IReadOnlyList<GrowthBenchmarkRow> rows)
+    {
+        _benchmarkSeries.Clear();
+        if (rows.Count == 0)
+        {
+            return;
+        }
+
+        var modeCount = rows[0].Timings.Count;
+        for (var index = 0; index < modeCount; index++)
+        {
+            var first = rows[0].Timings[index];
+            var points = rows
+                .Select(row => new ComplexityPoint(row.Size, row.Timings[index].MedianMs))
+                .ToArray();
+            _benchmarkSeries.Add(new ComplexitySeries(first.Name, first.Complexity, points, index));
+        }
+    }
+
+    private static IReadOnlyList<int> ParseSizes(string text)
+    {
+        var separators = new[] { ',', ';', ' ', '\r', '\n', '\t' };
+        return text
+            .Split(separators, StringSplitOptions.RemoveEmptyEntries)
+            .Select(part => int.TryParse(part, out var value) ? value : -1)
+            .Where(value => value > 0)
+            .Distinct()
+            .OrderBy(value => value)
+            .ToArray();
+    }
+
+    private bool CanRunExperiments() => !IsExperimentRunning && !Playback.IsActive;
+
+    partial void OnIsExperimentRunningChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanEditExperiments));
+        RunExperimentsCommand.NotifyCanExecuteChanged();
     }
 
     private bool CanSaveResult() => HasResult && _lastSortedRecords is { Count: > 0 };

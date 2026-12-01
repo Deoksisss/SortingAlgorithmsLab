@@ -294,11 +294,11 @@
         <StackPanel Spacing="10">
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Spacing="2">
-              <TextBlock Text="Сравнение производительности" Classes="h3" />
+              <TextBlock Text="График временной сложности" Classes="h3" />
               <TextBlock Text="{Binding ExperimentInfo}" Classes="caption" />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-              <Button Content="Запустить эксперименты"
+              <Button Content="Построить график"
                       Classes="primary small"
                       Command="{Binding RunExperimentsCommand}" />
               <Button Content="Отмена"
@@ -351,9 +351,11 @@
                     Padding="8"
                     MinHeight="260"
                     IsVisible="{Binding HasExperimentResults}">
-              <charts:PerformanceChartControl Results="{Binding BenchmarkPoints}"
-                                              Revision="{Binding BenchmarkRevision}"
-                                              MinHeight="245" />
+              <charts:ComplexityChartControl Series="{Binding BenchmarkSeries}"
+                                             Revision="{Binding BenchmarkRevision}"
+                                             XAxisTitle="Количество слов"
+                                             YAxisTitle="Время, мс"
+                                             MinHeight="245" />
             </Border>
           </controls:ResponsiveTwoColumnPanel>
 
