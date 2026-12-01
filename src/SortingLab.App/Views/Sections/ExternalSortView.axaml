@@ -132,7 +132,7 @@
 
     <controls:PlaybackPanel Grid.Row="1" DataContext="{Binding Playback}" />
 
-    <controls:ResponsiveTwoColumnPanel Grid.Row="2" Breakpoint="1080" SideWidth="370" ColumnSpacing="12" RowSpacing="12">
+    <StackPanel Grid.Row="2" Spacing="12">
       <Grid RowDefinitions="Auto,*,*" RowSpacing="12">
         <Border Classes="card" Padding="14" MinHeight="280">
           <Grid RowDefinitions="Auto,*" RowSpacing="8">
@@ -152,19 +152,18 @@
                     <TextBlock Text="Входные серии" FontWeight="SemiBold" />
                     <TextBlock Grid.Column="1" Text="{Binding InputRunsSummary}" Classes="caption" />
                   </Grid>
-                  <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                  <ScrollViewer Grid.Row="1" MaxHeight="360" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <ItemsControl ItemsSource="{Binding InputRuns}">
                       <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
-                          <WrapPanel />
+                          <StackPanel />
                         </ItemsPanelTemplate>
                       </ItemsControl.ItemsPanel>
                       <ItemsControl.ItemTemplate>
                         <DataTemplate>
                           <Border Classes="runCard"
                                   Classes.active="{Binding IsActive}"
-                                  Width="190"
-                                  Margin="0,0,8,8">
+                                  Margin="0,0,0,8">
                             <StackPanel Spacing="2">
                               <Grid ColumnDefinitions="*,Auto">
                                 <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12" />
@@ -187,7 +186,8 @@
                       Classes="innerCard"
                       Padding="8"
                       Width="150"
-                      VerticalAlignment="Center">
+                      VerticalAlignment="Top"
+                      Margin="0,40,0,0">
                 <StackPanel Spacing="5">
                   <TextBlock Text="→" FontSize="30" HorizontalAlignment="Center"
                              Foreground="{DynamicResource AccentBrush}" />
@@ -205,11 +205,11 @@
                     <TextBlock Text="Выходные серии" FontWeight="SemiBold" />
                     <TextBlock Grid.Column="1" Text="{Binding OutputRunsSummary}" Classes="caption" />
                   </Grid>
-                  <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                  <ScrollViewer Grid.Row="1" MaxHeight="360" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <ItemsControl ItemsSource="{Binding OutputRuns}">
                       <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
-                          <WrapPanel />
+                          <StackPanel />
                         </ItemsPanelTemplate>
                       </ItemsControl.ItemsPanel>
                       <ItemsControl.ItemTemplate>
@@ -217,8 +217,7 @@
                           <Border Classes="runCard"
                                   Classes.output="{Binding IsOutput}"
                                   Classes.active="{Binding IsActive}"
-                                  Width="190"
-                                  Margin="0,0,8,8">
+                                  Margin="0,0,0,8">
                             <StackPanel Spacing="2">
                               <Grid ColumnDefinitions="*,Auto">
                                 <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12" />
@@ -286,7 +285,7 @@
         </Border>
       </Grid>
 
-      <ScrollViewer Grid.Column="1" VerticalAlignment="Top" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="500">
+      <ScrollViewer VerticalAlignment="Top" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Spacing="12">
           <controls:InfoCard Descriptor="{Binding AlgorithmInfo}" />
 
@@ -381,7 +380,7 @@
           </Border>
         </StackPanel>
       </ScrollViewer>
-    </controls:ResponsiveTwoColumnPanel>
+    </StackPanel>
 
     <controls:JournalPanel Grid.Row="3"
                            Title="Журнал внешней сортировки"
