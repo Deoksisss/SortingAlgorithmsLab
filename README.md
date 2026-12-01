@@ -213,6 +213,7 @@ dotnet test -c Release
 ## Документация
 
 - [`docs/architecture.md`](docs/architecture.md) — архитектура, событийная модель, проигрывание, отмена, тестирование.
+- [`docs/sorting-theory.md`](docs/sorting-theory.md) — полная теория сортировок: все алгоритмы проекта, псевдокод, примеры, сложности, устойчивость, внешняя модель и графики.
 - [`docs/implementation-plan.md`](docs/implementation-plan.md) — план и статус этапов.
 - [`docs/algorithm-design.md`](docs/algorithm-design.md) — алгоритмы, правило сравнения, визуализация, методика замеров.
 - [`docs/data-sources.md`](docs/data-sources.md) — источники данных о странах.
