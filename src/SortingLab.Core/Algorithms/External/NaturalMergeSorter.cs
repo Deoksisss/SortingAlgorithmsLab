@@ -438,6 +438,11 @@ public sealed class NaturalMergeSorter : IExternalSortAlgorithm
         await run.Writer.DisposeAsync();
         runs.Add(run);
 
+        if (!context.IsTracing)
+        {
+            return;
+        }
+
         await context.EmitAsync(new ExternalSortStep
         {
             Kind = ExternalStepKind.RunDetected,
@@ -472,8 +477,14 @@ public sealed class NaturalMergeSorter : IExternalSortAlgorithm
         };
 
         var groupNumbers = group.Select(run => run.Number).ToArray();
-        var inputInfos = allInputRuns.Select(run => run.ToInfo()).ToArray();
-        var outputInfos = completedOutputs.Select(run => run.ToInfo()).ToArray();
+        // Снимки всех входных серий нужны только визуализации: при замерах
+        // они превращали бы линейный проход в квадратичный по памяти.
+        var inputInfos = context.IsTracing
+            ? allInputRuns.Select(run => run.ToInfo()).ToArray()
+            : Array.Empty<ExternalRunInfo>();
+        var outputInfos = context.IsTracing
+            ? completedOutputs.Select(run => run.ToInfo()).ToArray()
+            : Array.Empty<ExternalRunInfo>();
 
         await context.EmitAsync(new ExternalSortStep
         {
@@ -642,7 +653,9 @@ public sealed class NaturalMergeSorter : IExternalSortAlgorithm
                 Title = "Слияние завершено",
                 Explanation = $"Получена серия #{number}: записей {output.Count}, ключи от «{output.FirstKey}» до «{output.LastKey}».",
                 Runs = inputInfos,
-                NextRuns = completedOutputs.Select(run => run.ToInfo()).ToArray(),
+                NextRuns = context.IsTracing
+                    ? completedOutputs.Select(run => run.ToInfo()).ToArray()
+                    : Array.Empty<ExternalRunInfo>(),
                 ActiveRunNumbers = groupNumbers,
                 TargetRunNumber = number,
                 LeftRunNumber = group[0].Number,
