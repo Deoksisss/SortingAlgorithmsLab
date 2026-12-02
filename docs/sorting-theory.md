@@ -1330,8 +1330,10 @@ Heapsort при исчерпании глубины гарантирует `O(n 
 - `Comparer = StringComparer.Ordinal`.
 - `MedianOfThree` переставляет три элемента и возвращает средний.
 - `SortRange` рекурсирует в меньшую часть, большую обрабатывает циклом.
-- Шаги: `Initial`, `Range`, `Pivot`, `Compare`, `Swap`, `SetValue`, `Completed`.
-- В UI: плитки слов, опорное слово, текущий диапазон, сравнения, перестановки, сдвиги при вставках.
+- Шаги: `Initial`, `Range`, `Pivot`, `Compare`, `Swap`, `SetValue`, `InsertionSort`, `HeapSort`, `Completed`.
+- В UI: плитки слов, опорное слово с подписью «Опорный», текущий диапазон, сравнения, перестановки, сдвиги при вставках.
+- Слова вне активного диапазона приглушаются; при работе вставок или heapsort появляется отдельная плашка с режимом.
+- Индекс опорного элемента обновляется при обменах, поэтому подпись «Опорный» остаётся на самом опорном слове.
 
 #### 6.3.7. Плюсы и минусы
 
@@ -1463,7 +1465,8 @@ procedure RadixSort(words)
 - `CharAt` возвращает `0` за концом слова.
 - `LabelFor(0)` — «конец», иначе символ.
 - Шаги: `RadixPass` (разряд, корзины), `RadixPlace` (перенос слова), `RadixPassComplete`, `Completed`.
-- В UI: корзины текущего разряда, количество слов в каждой, подсветка активной корзины и позиции в буфере.
+- В UI: корзины текущего разряда, количество слов и попавшие в корзину слова, подсветка активной корзины и позиции в буфере.
+- Отдельное поле показывает текущий порядок слов на входе разряда и после его завершения.
 - В журнале: «Слово «slow» относится к корзине «t» и записывается в буфер на позицию 3».
 
 #### 6.4.8. Плюсы и минусы
@@ -1744,8 +1747,8 @@ emit(last, count)
 | Gnome | `Algorithms/Internal/GnomeSort.cs` | `Position`, `Compare`, `Swap` | столбцы, позиция |
 | Merge | `Algorithms/Internal/MergeSort.cs` | `Split`, `MergeStart`, `MergeSelect`, `MergeWrite`, `MergeCopyBack`, `MergeComplete` | уровни слияния, буфер |
 | Natural / Direct / Multiway | `Algorithms/External/NaturalMergeSorter.cs` | `RunsCompleted`, `MergeStarted`, `Compare`, `Select`, `WriteRecord`, `MergeCompleted`, `PassCompleted` | два блока серий, карточки файлов, кандидаты |
-| QuickSort | `Algorithms/Text/QuickSort.cs` | `Range`, `Pivot`, `Compare`, `Swap`, `SetValue` | плитки слов, опорное слово |
-| Radix | `Algorithms/Text/RadixSort.cs` | `RadixPass`, `RadixPlace`, `RadixPassComplete` | корзины, буфер |
+| QuickSort | `Algorithms/Text/QuickSort.cs` | `Range`, `Pivot`, `Compare`, `Swap`, `SetValue`, `InsertionSort`, `HeapSort` | плитки слов, «Опорный», затемнение вне диапазона, плашка режима |
+| Radix | `Algorithms/Text/RadixSort.cs` | `RadixPass`, `RadixPlace`, `RadixPassComplete` | корзины со словами, текущий порядок слов |
 
 ### 9.2. Общая архитектура воспроизведения
 
