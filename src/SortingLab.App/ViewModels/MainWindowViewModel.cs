@@ -39,8 +39,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     public TextSortViewModel TextSort { get; }
 
-    public string VersionText => "Практическое задание №4 · C# / Avalonia UI";
-
     [RelayCommand]
     private void Navigate(string section)
     {
