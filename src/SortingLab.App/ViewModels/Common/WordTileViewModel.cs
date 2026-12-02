@@ -6,7 +6,8 @@ public enum WordTileState
     Comparing,
     Active,
     Pivot,
-    Sorted
+    Sorted,
+    Inactive
 }
 
 public sealed record WordTileViewModel(int Index, string Word, WordTileState State)
@@ -20,9 +21,36 @@ public sealed record WordTileViewModel(int Index, string Word, WordTileState Sta
     public bool IsPivot => State == WordTileState.Pivot;
 
     public bool IsSorted => State == WordTileState.Sorted;
+
+    public bool IsInactive => State == WordTileState.Inactive;
 }
 
-public sealed record BucketItemViewModel(string Label, int Count, bool IsActive)
+public sealed record BucketItemViewModel(
+    string Label,
+    int Count,
+    bool IsActive,
+    IReadOnlyList<string>? Words = null,
+    bool ShowAllWords = false)
 {
     public string CountText => Count.ToString("N0");
+
+    public bool HasWords => Words is { Count: > 0 };
+
+    public string WordsText
+    {
+        get
+        {
+            if (Words is not { Count: > 0 })
+            {
+                return string.Empty;
+            }
+
+            const int previewSize = 8;
+            var limit = ShowAllWords ? Words.Count : Math.Min(previewSize, Words.Count);
+            var preview = string.Join(", ", Words.Take(limit));
+            return limit < Words.Count
+                ? $"{preview} … (+{Words.Count - limit})"
+                : preview;
+        }
+    }
 }

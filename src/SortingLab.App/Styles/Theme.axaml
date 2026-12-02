@@ -299,6 +299,32 @@
     <Setter Property="BorderBrush" Value="#99F6E4" />
   </Style>
 
+  <Style Selector="Border.wordTile.inactive">
+    <Setter Property="Background" Value="#E2E8F0" />
+    <Setter Property="BorderBrush" Value="#CBD5E1" />
+  </Style>
+
+  <Style Selector="Border.wordTile.inactive TextBlock">
+    <Setter Property="Foreground" Value="#64748B" />
+  </Style>
+
+  <Style Selector="Border.pivotBadge">
+    <Setter Property="Background" Value="{DynamicResource WarningSoftBrush}" />
+    <Setter Property="BorderBrush" Value="#F59E0B" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="Padding" Value="4,1" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+  </Style>
+
+  <Style Selector="Border.modeBanner">
+    <Setter Property="Background" Value="{DynamicResource WarningSoftBrush}" />
+    <Setter Property="BorderBrush" Value="#F59E0B" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="8,3" />
+  </Style>
+
   <Style Selector="Border.bucketChip">
     <Setter Property="Background" Value="{DynamicResource SurfaceSubtleBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />

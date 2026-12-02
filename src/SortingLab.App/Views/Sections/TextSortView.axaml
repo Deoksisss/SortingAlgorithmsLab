@@ -72,12 +72,20 @@
       <controls:PlaybackPanel DataContext="{Binding Playback}" ShowSpeedControl="False" />
 
       <Border Classes="card" Padding="16">
-        <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="10">
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="10">
           <StackPanel Spacing="2">
             <TextBlock Text="Визуализация сортировки" Classes="h3" />
             <TextBlock Text="{Binding VisualizationStatus}"
                        Classes="caption"
                        TextWrapping="Wrap" />
+            <Border Classes="modeBanner"
+                    HorizontalAlignment="Left"
+                    Margin="0,4,0,0"
+                    IsVisible="{Binding HasExecutionMode}">
+              <TextBlock Text="{Binding ExecutionModeText}"
+                         FontSize="11"
+                         FontWeight="SemiBold" />
+            </Border>
           </StackPanel>
 
           <Grid Grid.Row="1" ColumnDefinitions="Auto,180,Auto,*,Auto" ColumnSpacing="8">
@@ -119,6 +127,7 @@
                         Classes.active="{Binding IsActive}"
                         Classes.pivot="{Binding IsPivot}"
                         Classes.sorted="{Binding IsSorted}"
+                        Classes.inactive="{Binding IsInactive}"
                         Width="96"
                         Margin="0,0,7,7">
                   <StackPanel Spacing="2">
@@ -129,6 +138,11 @@
                     <TextBlock Text="{Binding Index, StringFormat=#{0}}"
                                Classes="caption"
                                FontSize="9" />
+                    <Border Classes="pivotBadge" IsVisible="{Binding IsPivot}">
+                      <TextBlock Text="Опорный"
+                                 FontSize="9"
+                                 FontWeight="SemiBold" />
+                    </Border>
                   </StackPanel>
                 </Border>
               </DataTemplate>
@@ -151,15 +165,40 @@
                   <DataTemplate>
                     <Border Classes="bucketChip"
                             Classes.active="{Binding IsActive}"
+                            MaxWidth="230"
                             Margin="0,0,6,6">
-                      <StackPanel Orientation="Horizontal" Spacing="6">
-                        <TextBlock Text="{Binding Label}" FontWeight="SemiBold" FontSize="11" />
-                        <TextBlock Text="{Binding CountText}" Classes="caption" FontSize="10" />
+                      <StackPanel Spacing="2">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                          <TextBlock Text="{Binding Label}" FontWeight="SemiBold" FontSize="11" />
+                          <TextBlock Text="{Binding CountText}" Classes="caption" FontSize="10" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding WordsText}"
+                                   Classes="caption"
+                                   FontSize="9"
+                                   TextWrapping="Wrap"
+                                   IsVisible="{Binding HasWords}" />
                       </StackPanel>
                     </Border>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
+            </StackPanel>
+          </Border>
+
+          <Border Grid.Row="5"
+                  Classes="innerCard"
+                  Padding="10"
+                  IsVisible="{Binding IsRadixVisualization}">
+            <StackPanel Spacing="4">
+              <TextBlock Text="{Binding CurrentOrderCaption}" Classes="eyebrow" />
+              <ScrollViewer MaxHeight="110"
+                            VerticalScrollBarVisibility="Auto"
+                            HorizontalScrollBarVisibility="Disabled">
+                <SelectableTextBlock Text="{Binding CurrentOrderText}"
+                                     Classes="mono"
+                                     FontSize="11"
+                                     TextWrapping="Wrap" />
+              </ScrollViewer>
             </StackPanel>
           </Border>
         </Grid>

@@ -10,13 +10,19 @@ public enum TextStepKind
     Compare,
     Swap,
     SetValue,
+    InsertionSort,
+    HeapSort,
     RadixPass,
     RadixPlace,
     RadixPassComplete,
     Completed
 }
 
-public sealed record TextBucketInfo(int Index, string Label, int Count);
+public sealed record TextBucketInfo(
+    int Index,
+    string Label,
+    int Count,
+    IReadOnlyList<string>? Words = null);
 
 public sealed record TextSortStep : DemoStep
 {
@@ -64,6 +70,8 @@ public sealed record TextSortStep : DemoStep
         TextStepKind.Compare => "Сравнение",
         TextStepKind.Swap => "Перестановка",
         TextStepKind.SetValue => "Перенос слова",
+        TextStepKind.InsertionSort => "Сортировка вставками",
+        TextStepKind.HeapSort => "Пирамидальная сортировка",
         TextStepKind.RadixPass => "Разряд",
         TextStepKind.RadixPlace => "Корзина",
         TextStepKind.RadixPassComplete => "Разряд завершён",
@@ -85,7 +93,9 @@ public sealed record TextSortStep : DemoStep
                 return $"Опорное слово: «{PivotValue}»";
             }
 
-            if (Kind == TextStepKind.Range && RangeStart is not null && RangeEnd is not null)
+            if ((Kind is TextStepKind.Range or TextStepKind.InsertionSort or TextStepKind.HeapSort) &&
+                RangeStart is not null &&
+                RangeEnd is not null)
             {
                 return $"Диапазон [{RangeStart}–{RangeEnd}]";
             }

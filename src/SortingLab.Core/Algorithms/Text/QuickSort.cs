@@ -61,12 +61,14 @@ public sealed class QuickSort : ITextSortAlgorithm
             context.Range(low, high, depth);
             if (high - low + 1 <= InsertionThreshold)
             {
+                context.InsertionSort(low, high, depth);
                 InsertionSort(array, low, high, context, cancellationToken);
                 return;
             }
 
             if (depthLimit == 0)
             {
+                context.HeapSort(low, high, depth);
                 HeapSort(array, low, high, context, cancellationToken);
                 return;
             }
@@ -74,7 +76,8 @@ public sealed class QuickSort : ITextSortAlgorithm
             depthLimit--;
             var pivotInfo = MedianOfThree(array, low, high, context);
             var pivot = pivotInfo.Value;
-            context.Pivot(pivotInfo.Index, pivot);
+            var pivotIndex = pivotInfo.Index;
+            context.Pivot(pivotIndex, pivot);
             var less = low;
             var current = low;
             var greater = high;
@@ -82,17 +85,39 @@ public sealed class QuickSort : ITextSortAlgorithm
             while (current <= greater)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                context.Compare(current, pivotInfo.Index, array[current], pivot);
+                context.Compare(current, pivotIndex, array[current], pivot);
                 var comparison = Comparer.Compare(array[current], pivot);
                 if (comparison < 0)
                 {
-                    Swap(array, less, current, context);
+                    var newPivotIndex = pivotIndex;
+                    if (pivotIndex == less)
+                    {
+                        newPivotIndex = current;
+                    }
+                    else if (pivotIndex == current)
+                    {
+                        newPivotIndex = less;
+                    }
+
+                    Swap(array, less, current, context, newPivotIndex);
+                    pivotIndex = newPivotIndex;
                     less++;
                     current++;
                 }
                 else if (comparison > 0)
                 {
-                    Swap(array, current, greater, context);
+                    var newPivotIndex = pivotIndex;
+                    if (pivotIndex == current)
+                    {
+                        newPivotIndex = greater;
+                    }
+                    else if (pivotIndex == greater)
+                    {
+                        newPivotIndex = current;
+                    }
+
+                    Swap(array, current, greater, context, newPivotIndex);
+                    pivotIndex = newPivotIndex;
                     greater--;
                 }
                 else
@@ -224,7 +249,12 @@ public sealed class QuickSort : ITextSortAlgorithm
         }
     }
 
-    private static void Swap(string[] array, int left, int right, TextSortContext context)
+    private static void Swap(
+        string[] array,
+        int left,
+        int right,
+        TextSortContext context,
+        int? pivotIndex = null)
     {
         if (left == right)
         {
@@ -234,6 +264,6 @@ public sealed class QuickSort : ITextSortAlgorithm
         var leftValue = array[left];
         var rightValue = array[right];
         (array[left], array[right]) = (array[right], array[left]);
-        context.Swap(left, right, leftValue, rightValue);
+        context.Swap(left, right, leftValue, rightValue, pivotIndex);
     }
 }

@@ -58,14 +58,42 @@ public sealed class TextSortContext
             Values = new[] { leftValue, rightValue }
         });
 
-    public void Swap(int left, int right, string leftValue, string rightValue) =>
+    public void Swap(
+        int left,
+        int right,
+        string leftValue,
+        string rightValue,
+        int? pivotIndex = null) =>
         Emit(new TextSortStep
         {
             Kind = TextStepKind.Swap,
             Title = "Перестановка слов",
             Explanation = $"Меняем местами «{leftValue}» и «{rightValue}».",
             Indices = new[] { left, right },
-            Values = new[] { leftValue, rightValue }
+            Values = new[] { leftValue, rightValue },
+            PivotIndex = pivotIndex
+        });
+
+    public void InsertionSort(int start, int end, int depth) =>
+        Emit(new TextSortStep
+        {
+            Kind = TextStepKind.InsertionSort,
+            Title = "Сортировка вставками",
+            Explanation = $"Диапазон [{start}–{end}] на уровне {depth} сортируется вставками: " +
+                          "небольшие участки быстрее упорядочить сдвигами, чем рекурсивными разбиениями.",
+            RangeStart = start,
+            RangeEnd = end
+        });
+
+    public void HeapSort(int start, int end, int depth) =>
+        Emit(new TextSortStep
+        {
+            Kind = TextStepKind.HeapSort,
+            Title = "Пирамидальная сортировка",
+            Explanation = $"Глубина рекурсии достигла лимита, поэтому диапазон [{start}–{end}] " +
+                          $"на уровне {depth} сортируется пирамидальной сортировкой — это гарантирует O(n log n).",
+            RangeStart = start,
+            RangeEnd = end
         });
 
     public void SetValue(int index, string value, string explanation) =>

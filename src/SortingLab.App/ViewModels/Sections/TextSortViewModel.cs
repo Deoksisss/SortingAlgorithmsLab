@@ -27,6 +27,7 @@ public sealed partial class TextSortViewModel : ObservableObject
     private IReadOnlyList<TextBucketInfo> _currentBuckets = Array.Empty<TextBucketInfo>();
     private int? _pivotIndex;
     private int? _rangeStart;
+    private int? _rangeEnd;
     private WordTileState _highlightState = WordTileState.Active;
     private CancellationTokenSource? _experimentCancellation;
 
@@ -115,6 +116,15 @@ public sealed partial class TextSortViewModel : ObservableObject
     private bool _isRadixVisualization;
 
     [ObservableProperty]
+    private string _executionModeText = string.Empty;
+
+    [ObservableProperty]
+    private string _currentOrderCaption = string.Empty;
+
+    [ObservableProperty]
+    private string _currentOrderText = string.Empty;
+
+    [ObservableProperty]
     private double _visualizationSpeed = 70;
 
     public TextSortViewModel(FileDialogService dialogs)
@@ -172,6 +182,8 @@ public sealed partial class TextSortViewModel : ObservableObject
     public AlgorithmDescriptor? AlgorithmInfo => SelectedAlgorithm?.Descriptor;
 
     public bool HasText => _words.Length > 0;
+
+    public bool HasExecutionMode => !string.IsNullOrWhiteSpace(ExecutionModeText);
 
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
 
@@ -328,17 +340,31 @@ public sealed partial class TextSortViewModel : ObservableObject
                 _highlightState = WordTileState.Active;
                 _pivotIndex = null;
                 _rangeStart = null;
+                _rangeEnd = null;
                 IsRadixVisualization = SelectedAlgorithm?.Descriptor.Id == "radix-sort";
+                ExecutionModeText = string.Empty;
                 HasBuckets = false;
                 Buckets.Clear();
+                if (IsRadixVisualization)
+                {
+                    UpdateCurrentOrder("Исходный порядок слов");
+                }
+                else
+                {
+                    CurrentOrderCaption = string.Empty;
+                    CurrentOrderText = string.Empty;
+                }
+
                 VisualizationStatus = step.Explanation;
                 RefreshTiles(0);
                 break;
 
             case TextStepKind.Range:
                 _rangeStart = step.RangeStart;
+                _rangeEnd = step.RangeEnd;
                 _highlightedIndices.Clear();
                 _pivotIndex = null;
+                ExecutionModeText = string.Empty;
                 VisualizationStatus = step.Explanation;
                 RefreshTiles(step.RangeStart ?? 0);
                 break;
@@ -352,8 +378,25 @@ public sealed partial class TextSortViewModel : ObservableObject
                 }
 
                 PivotText = step.PivotValue ?? "—";
+                ExecutionModeText = string.Empty;
                 VisualizationStatus = step.Explanation;
                 RefreshTiles(step.PivotIndex ?? 0);
+                break;
+
+            case TextStepKind.InsertionSort:
+            case TextStepKind.HeapSort:
+                _rangeStart = step.RangeStart;
+                _rangeEnd = step.RangeEnd;
+                _pivotIndex = null;
+                _highlightedIndices.Clear();
+                ExecutionModeText = (step.Kind == TextStepKind.InsertionSort
+                                        ? "Сортировка вставками"
+                                        : "Пирамидальная сортировка") +
+                                    (step.RangeStart is { } modeStart && step.RangeEnd is { } modeEnd
+                                        ? $" · диапазон [{modeStart}–{modeEnd}]"
+                                        : string.Empty);
+                VisualizationStatus = step.Explanation;
+                RefreshTiles(step.RangeStart ?? 0);
                 break;
 
             case TextStepKind.Compare:
@@ -374,6 +417,13 @@ public sealed partial class TextSortViewModel : ObservableObject
                 {
                     (_currentWords[step.Indices[0]], _currentWords[step.Indices[1]]) =
                         (_currentWords[step.Indices[1]], _currentWords[step.Indices[0]]);
+                }
+
+                // Опорный элемент может участвовать в обмене — подпись должна
+                // переехать вместе с ним, а не остаться на старой позиции.
+                if (step.PivotIndex is { } movedPivot)
+                {
+                    _pivotIndex = movedPivot;
                 }
 
                 _highlightedIndices.Clear();
@@ -404,8 +454,13 @@ public sealed partial class TextSortViewModel : ObservableObject
                 _bufferWords = new string[_currentWords.Length];
                 _currentBuckets = step.Buckets ?? Array.Empty<TextBucketInfo>();
                 _highlightedIndices.Clear();
+                _rangeStart = null;
+                _rangeEnd = null;
+                _pivotIndex = null;
+                ExecutionModeText = string.Empty;
                 HasBuckets = _currentBuckets.Count > 0;
                 UpdateBuckets();
+                UpdateCurrentOrder($"Разряд {step.PassNumber ?? 0}: порядок на входе");
                 VisualizationStatus = step.Explanation;
                 RefreshTiles(0);
                 break;
@@ -440,6 +495,8 @@ public sealed partial class TextSortViewModel : ObservableObject
 
                 _highlightedIndices.Clear();
                 _pivotIndex = null;
+                ExecutionModeText = string.Empty;
+                UpdateCurrentOrder($"Разряд {step.PassNumber ?? 0}: новый порядок слов");
                 VisualizationStatus = step.Explanation;
                 RefreshTiles(0);
                 break;
@@ -449,8 +506,16 @@ public sealed partial class TextSortViewModel : ObservableObject
                 ApplySortedResult(_currentWords, step.ElapsedMilliseconds);
                 _highlightedIndices.Clear();
                 _pivotIndex = null;
+                _rangeStart = null;
+                _rangeEnd = null;
+                ExecutionModeText = string.Empty;
                 HasBuckets = false;
                 Buckets.Clear();
+                if (IsRadixVisualization)
+                {
+                    UpdateCurrentOrder("Итоговый порядок слов");
+                }
+
                 VisualizationStatus = "Сортировка завершена. Частоты слов обновлены.";
                 RefreshTiles(0, sorted: true);
                 break;
@@ -466,7 +531,11 @@ public sealed partial class TextSortViewModel : ObservableObject
         _highlightState = WordTileState.Active;
         _pivotIndex = null;
         _rangeStart = null;
+        _rangeEnd = null;
         IsRadixVisualization = false;
+        ExecutionModeText = string.Empty;
+        CurrentOrderCaption = string.Empty;
+        CurrentOrderText = string.Empty;
         HasBuckets = false;
         Buckets.Clear();
         PivotText = "—";
@@ -494,15 +563,27 @@ public sealed partial class TextSortViewModel : ObservableObject
 
         for (var index = start; index <= end; index++)
         {
+            var inActiveRange = _rangeStart is null ||
+                                (_rangeEnd is not null && index >= _rangeStart && index <= _rangeEnd);
             var state = sorted
                 ? WordTileState.Sorted
-                : _pivotIndex == index
-                    ? WordTileState.Pivot
-                    : _highlightedIndices.Contains(index)
-                        ? _highlightState
-                        : WordTileState.Normal;
+                : !inActiveRange
+                    ? WordTileState.Inactive
+                    : _pivotIndex == index
+                        ? WordTileState.Pivot
+                        : _highlightedIndices.Contains(index)
+                            ? _highlightState
+                            : WordTileState.Normal;
             Tiles.Add(new WordTileViewModel(index, _currentWords[index], state));
         }
+    }
+
+    private void UpdateCurrentOrder(string caption)
+    {
+        CurrentOrderCaption = caption;
+        CurrentOrderText = _currentWords.Length == 0
+            ? "—"
+            : string.Join("  ", _currentWords);
     }
 
     private void UpdateBuckets(int? activeBucket = null)
@@ -513,7 +594,9 @@ public sealed partial class TextSortViewModel : ObservableObject
             Buckets.Add(new BucketItemViewModel(
                 bucket.Label,
                 bucket.Count,
-                activeBucket == bucket.Index));
+                activeBucket == bucket.Index,
+                bucket.Words,
+                ShowAllWords: _currentWords.Length <= 32));
         }
 
         HasBuckets = _currentBuckets.Count > 0;
@@ -775,6 +858,9 @@ public sealed partial class TextSortViewModel : ObservableObject
 
     partial void OnVisualizationSpeedChanged(double value) =>
         Playback.StepDelayMilliseconds = Math.Max(0, 400 - value * 4);
+
+    partial void OnExecutionModeTextChanged(string value) =>
+        OnPropertyChanged(nameof(HasExecutionMode));
 
     partial void OnHasExperimentResultsChanged(bool value) =>
         OnPropertyChanged(nameof(HasExperimentResults));

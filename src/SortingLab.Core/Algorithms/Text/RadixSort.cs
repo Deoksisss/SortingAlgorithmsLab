@@ -65,11 +65,19 @@ public sealed class RadixSort : ITextSortAlgorithm
             cancellationToken.ThrowIfCancellationRequested();
             pass++;
             Array.Clear(counts, 0, counts.Length);
+            var wordsByBucket = new Dictionary<int, List<string>>();
 
             foreach (var word in current)
             {
-                var bucket = CharAt(word, position) + 1;
-                counts[bucket]++;
+                var code = CharAt(word, position);
+                counts[code + 1]++;
+                if (!wordsByBucket.TryGetValue(code, out var bucketWords))
+                {
+                    bucketWords = new List<string>();
+                    wordsByBucket[code] = bucketWords;
+                }
+
+                bucketWords.Add(word);
             }
 
             var buckets = new List<TextBucketInfo>();
@@ -77,7 +85,11 @@ public sealed class RadixSort : ITextSortAlgorithm
             {
                 if (counts[code + 1] > 0)
                 {
-                    buckets.Add(new TextBucketInfo(code, LabelFor(code), counts[code + 1]));
+                    buckets.Add(new TextBucketInfo(
+                        code,
+                        LabelFor(code),
+                        counts[code + 1],
+                        wordsByBucket[code]));
                 }
             }
 
