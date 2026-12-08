@@ -22,9 +22,15 @@ public sealed partial class ExternalSortViewModel : ObservableObject
     private readonly Dictionary<int, CsvRecord> _recordsById = new();
     private readonly Dictionary<int, RecordRowViewModel> _rowsById = new();
     private readonly List<ComplexitySeries> _benchmarkSeries = new();
+    private readonly HashSet<int> _activeRunNumbers = new();
+    private readonly List<TapeChipViewModel> _pendingTargetChips = new();
+    private IReadOnlyList<ExternalRunInfo> _lastInputs = Array.Empty<ExternalRunInfo>();
+    private IReadOnlyList<ExternalRunInfo> _lastOutputs = Array.Empty<ExternalRunInfo>();
     private CsvTable? _baseTable;
     private CsvTable? _filteredTable;
     private IReadOnlyList<CsvRecord>? _lastSortedRecords;
+    private int? _targetRunNumber;
+    private int _pendingTargetCount;
     private bool _suppressFilter;
     private CancellationTokenSource? _experimentCancellation;
 
@@ -90,6 +96,12 @@ public sealed partial class ExternalSortViewModel : ObservableObject
 
     [ObservableProperty]
     private string _outputRunsSummary = "Выходных серий: 0";
+
+    [ObservableProperty]
+    private IReadOnlyList<ExternalTapeViewModel> _tapes = Array.Empty<ExternalTapeViewModel>();
+
+    [ObservableProperty]
+    private string _tapeCounts = "Серии появятся после первого шага сортировки.";
 
     [ObservableProperty]
     private string _currentPass = "Проход 0";
@@ -224,6 +236,8 @@ public sealed partial class ExternalSortViewModel : ObservableObject
         $"{SelectedColumn?.Name ?? "—"} · {SelectedKeyType?.Name ?? "—"} · {SelectedDirection?.Name ?? "—"}";
 
     public string ResultTitle => HasResult ? "Отсортированная таблица" : "Результат слияния";
+
+    public bool HasTapes => Tapes.Count > 0;
 
     public bool HasLoadWarnings => !string.IsNullOrWhiteSpace(LoadWarnings);
 
@@ -437,6 +451,7 @@ public sealed partial class ExternalSortViewModel : ObservableObject
         OutputRuns.Clear();
         InputRunsSummary = "Входных серий: 0";
         OutputRunsSummary = "Выходных серий: 0";
+        ResetTapeState();
         MergePlanText = "Серии ещё не выбраны.";
         CurrentPass = "Проход 0";
         LeftCandidate = null;
@@ -486,6 +501,7 @@ public sealed partial class ExternalSortViewModel : ObservableObject
         OutputRuns.Clear();
         InputRunsSummary = "Входных серий: 0";
         OutputRunsSummary = "Выходных серий: 0";
+        ResetTapeState();
         MergePlanText = "Серии ещё не выбраны.";
         CurrentPass = "Проход 0";
         LeftCandidate = null;
@@ -591,6 +607,8 @@ public sealed partial class ExternalSortViewModel : ObservableObject
                 FinishResult(step);
                 break;
         }
+
+        UpdateTapes(step);
     }
 
     private void FinishResult(ExternalSortStep step)
@@ -732,6 +750,291 @@ public sealed partial class ExternalSortViewModel : ObservableObject
         {
             MergePlanText = $"Получена серия #{target.Value}.";
         }
+    }
+
+    private void UpdateTapes(ExternalSortStep step)
+    {
+        switch (step.Kind)
+        {
+            case ExternalStepKind.Initial:
+                ResetTapeState();
+                return;
+
+            case ExternalStepKind.RunDetected:
+            case ExternalStepKind.RunsCompleted:
+                if (step.Runs is not null)
+                {
+                    _lastInputs = step.Runs;
+                }
+
+                _activeRunNumbers.Clear();
+                _targetRunNumber = null;
+                ClearPendingTarget();
+                break;
+
+            case ExternalStepKind.Scan:
+            case ExternalStepKind.FileWrite:
+                break;
+
+            case ExternalStepKind.MergeStarted:
+                if (step.Runs is not null)
+                {
+                    _lastInputs = step.Runs;
+                }
+
+                if (step.NextRuns is not null)
+                {
+                    _lastOutputs = step.NextRuns;
+                }
+
+                SetActiveTapes(step);
+                ClearPendingTarget();
+                break;
+
+            case ExternalStepKind.Compare:
+            case ExternalStepKind.Select:
+                if (step.Runs is not null)
+                {
+                    _lastInputs = step.Runs;
+                }
+
+                if (step.NextRuns is not null)
+                {
+                    _lastOutputs = step.NextRuns;
+                }
+
+                break;
+
+            case ExternalStepKind.WriteRecord:
+                if (step.Runs is not null)
+                {
+                    _lastInputs = step.Runs;
+                }
+
+                if (step.NextRuns is not null)
+                {
+                    _lastOutputs = step.NextRuns;
+                }
+
+                if (step.WrittenRecordId is { } written)
+                {
+                    AddPendingTargetChip(written);
+                }
+
+                break;
+
+            case ExternalStepKind.MergeCompleted:
+                if (step.Runs is not null)
+                {
+                    _lastInputs = step.Runs;
+                }
+
+                if (step.NextRuns is not null)
+                {
+                    _lastOutputs = step.NextRuns;
+                }
+
+                SetActiveTapes(step);
+                ClearPendingTarget();
+                break;
+
+            case ExternalStepKind.PassCompleted:
+            case ExternalStepKind.Completed:
+                if (step.Runs is not null)
+                {
+                    _lastInputs = step.Runs;
+                }
+
+                if (step.NextRuns is not null)
+                {
+                    _lastOutputs = step.NextRuns;
+                }
+
+                _activeRunNumbers.Clear();
+                _targetRunNumber = null;
+                ClearPendingTarget();
+                break;
+        }
+
+        BuildTapes(step);
+    }
+
+    private void BuildTapes(ExternalSortStep step)
+    {
+        var comparer = CreateComparer();
+        var compared = new HashSet<int>();
+        if (step.CandidateRecordIds is { Count: > 0 } candidates)
+        {
+            foreach (var id in candidates)
+            {
+                compared.Add(id);
+            }
+        }
+        else
+        {
+            if (step.LeftRecordId is { } left)
+            {
+                compared.Add(left);
+            }
+
+            if (step.RightRecordId is { } right)
+            {
+                compared.Add(right);
+            }
+        }
+
+        var moved = step.WrittenRecordId;
+        var tapes = new List<ExternalTapeViewModel>();
+        var activeInputs = _lastInputs
+            .Where(run => _activeRunNumbers.Contains(run.Number))
+            .ToArray();
+        var inputSource = activeInputs.Length > 0
+            ? activeInputs
+            : step.Kind == ExternalStepKind.Completed
+                ? Array.Empty<ExternalRunInfo>()
+                : _lastInputs.TakeLast(5).ToArray();
+
+        foreach (var run in inputSource)
+        {
+            tapes.Add(CreateTape(run, isOutput: false, _activeRunNumbers.Contains(run.Number), "Входная", compared, moved, comparer));
+        }
+
+        if (step.Kind == ExternalStepKind.Completed)
+        {
+            if (_lastInputs.LastOrDefault() is { } final)
+            {
+                tapes.Add(CreateTape(final, isOutput: true, isActive: true, "Результат", compared, moved, comparer));
+            }
+        }
+        else if (_targetRunNumber is { } target)
+        {
+            var run = _lastOutputs.FirstOrDefault(item => item.Number == target);
+            if (run is not null)
+            {
+                tapes.Add(CreateTape(run, isOutput: true, isActive: true, "Выходная", compared, moved, comparer));
+            }
+            else
+            {
+                tapes.Add(new ExternalTapeViewModel(
+                    $"run-{target:D4}.jsonl",
+                    $"Серия #{target}",
+                    "Выходная",
+                    $"Формируется · записей: {_pendingTargetCount}",
+                    IsActive: true,
+                    IsOutput: true,
+                    _pendingTargetChips.ToArray(),
+                    _pendingTargetCount > _pendingTargetChips.Count
+                        ? $"+{_pendingTargetCount - _pendingTargetChips.Count}"
+                        : string.Empty));
+            }
+        }
+        else if (_lastOutputs.Count > 0)
+        {
+            foreach (var run in _lastOutputs.TakeLast(4))
+            {
+                tapes.Add(CreateTape(run, isOutput: true, isActive: false, "Выходная", compared, moved, comparer));
+            }
+        }
+
+        Tapes = tapes;
+        TapeCounts = step.Kind switch
+        {
+            ExternalStepKind.Initial or ExternalStepKind.Scan or ExternalStepKind.FileWrite =>
+                "Серии появятся после первого шага сортировки.",
+            ExternalStepKind.Completed =>
+                $"Слияние завершено. Входных серий: {_lastInputs.Count} · лента результата: 1.",
+            _ when _activeRunNumbers.Count > 0 =>
+                $"Активные входные ленты: {_activeRunNumbers.Count} → выходная: 1 · " +
+                $"всего входных: {_lastInputs.Count} · выходных: {_lastOutputs.Count}",
+            _ => $"Входных серий: {_lastInputs.Count} · выходных: {_lastOutputs.Count}"
+        };
+    }
+
+    private ExternalTapeViewModel CreateTape(
+        ExternalRunInfo run,
+        bool isOutput,
+        bool isActive,
+        string role,
+        HashSet<int> compared,
+        int? moved,
+        SortKeyComparer? comparer)
+    {
+        var chips = new List<TapeChipViewModel>(run.PreviewRecordIds.Count);
+        foreach (var id in run.PreviewRecordIds)
+        {
+            chips.Add(CreateChip(id, compared.Contains(id), moved == id, comparer));
+        }
+
+        return new ExternalTapeViewModel(
+            $"run-{run.Number:D4}.jsonl",
+            $"Серия #{run.Number}",
+            role,
+            $"Индексы {run.StartIndex}–{run.EndIndex} · {run.Count} зап.",
+            isActive,
+            isOutput,
+            chips,
+            run.Count > chips.Count ? $"+{run.Count - chips.Count}" : string.Empty);
+    }
+
+    private TapeChipViewModel CreateChip(int id, bool compared, bool moved, SortKeyComparer? comparer)
+    {
+        var text = $"№{id}";
+        if (_recordsById.TryGetValue(id, out var record) && comparer is not null)
+        {
+            var key = comparer.FormatKey(record);
+            if (!string.IsNullOrWhiteSpace(key))
+            {
+                text += $": {(key.Length <= 20 ? key : key[..19] + "…")}";
+            }
+        }
+
+        return new TapeChipViewModel(id, text, compared, moved);
+    }
+
+    private SortKeyComparer? CreateComparer() => SelectedColumn is null
+        ? null
+        : new SortKeyComparer(
+            SelectedColumn.Index,
+            SelectedKeyType?.Value ?? SortKeyType.Text,
+            SelectedDirection?.Value ?? SortDirection.Ascending);
+
+    private void SetActiveTapes(ExternalSortStep step)
+    {
+        _activeRunNumbers.Clear();
+        foreach (var number in step.ActiveRunNumbers ?? Array.Empty<int>())
+        {
+            _activeRunNumbers.Add(number);
+        }
+
+        _targetRunNumber = step.TargetRunNumber;
+    }
+
+    private void AddPendingTargetChip(int id)
+    {
+        _pendingTargetCount++;
+        if (_pendingTargetChips.Count >= 16)
+        {
+            return;
+        }
+
+        _pendingTargetChips.Add(CreateChip(id, compared: false, moved: true, CreateComparer()));
+    }
+
+    private void ClearPendingTarget()
+    {
+        _pendingTargetChips.Clear();
+        _pendingTargetCount = 0;
+    }
+
+    private void ResetTapeState()
+    {
+        _lastInputs = Array.Empty<ExternalRunInfo>();
+        _lastOutputs = Array.Empty<ExternalRunInfo>();
+        _activeRunNumbers.Clear();
+        _targetRunNumber = null;
+        ClearPendingTarget();
+        Tapes = Array.Empty<ExternalTapeViewModel>();
+        TapeCounts = "Серии появятся после первого шага сортировки.";
     }
 
     private RecordRowViewModel? GetRow(int? id) =>
@@ -1057,6 +1360,9 @@ public sealed partial class ExternalSortViewModel : ObservableObject
         OnPropertyChanged(nameof(HasResultPath));
         OpenFolderCommand.NotifyCanExecuteChanged();
     }
+
+    partial void OnTapesChanged(IReadOnlyList<ExternalTapeViewModel> value) =>
+        OnPropertyChanged(nameof(HasTapes));
 
     partial void OnLoadWarningsChanged(string value) =>
         OnPropertyChanged(nameof(HasLoadWarnings));

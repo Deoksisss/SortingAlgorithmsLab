@@ -138,104 +138,187 @@
           <Grid RowDefinitions="Auto,*" RowSpacing="8">
             <Grid ColumnDefinitions="*,Auto">
               <StackPanel Spacing="2">
-                <TextBlock Text="Серии и файлы" Classes="h3" />
-                <TextBlock Text="Слева — входные серии текущего прохода, справа — уже сформированные выходные."
+                <TextBlock Text="Серии и ленты" Classes="h3" />
+                <TextBlock Text="Ленты показывают записи в файлах: 2–3 входные серии сливаются в выходную."
                            Classes="caption" />
               </StackPanel>
               <TextBlock Grid.Column="1" Text="{Binding CurrentPass}" Classes="caption" VerticalAlignment="Center" />
             </Grid>
 
-            <Grid Grid.Row="1" ColumnDefinitions="*,150,*" ColumnSpacing="10">
-              <Border Classes="innerCard" Padding="10" MinHeight="220">
+            <TabControl Grid.Row="1">
+              <TabItem Header="Ленты">
                 <Grid RowDefinitions="Auto,*" RowSpacing="6">
-                  <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Text="Входные серии" FontWeight="SemiBold" />
-                    <TextBlock Grid.Column="1" Text="{Binding InputRunsSummary}" Classes="caption" />
-                  </Grid>
-                  <ScrollViewer Grid.Row="1" MaxHeight="360" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <ItemsControl ItemsSource="{Binding InputRuns}">
-                      <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                          <StackPanel />
-                        </ItemsPanelTemplate>
-                      </ItemsControl.ItemsPanel>
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                          <Border Classes="runCard"
-                                  Classes.active="{Binding IsActive}"
-                                  Margin="0,0,0,8">
-                            <StackPanel Spacing="2">
-                              <Grid ColumnDefinitions="*,Auto">
-                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12" />
-                                <TextBlock Grid.Column="1" Text="{Binding FileName}" Classes="caption" FontSize="9" />
-                              </Grid>
-                              <TextBlock Text="{Binding RangeText, StringFormat=Индексы: {0}}" Classes="caption" FontSize="10" />
-                              <TextBlock Text="{Binding CountText}" Classes="caption" FontSize="10" />
-                              <TextBlock Text="{Binding KeysText}" Classes="caption" FontSize="10"
-                                         TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
-                          </Border>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                  </ScrollViewer>
-                </Grid>
-              </Border>
+                  <StackPanel Spacing="2">
+                    <TextBlock Text="{Binding TapeCounts}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding MergePlanText}" Classes="caption" TextWrapping="Wrap" />
+                    <TextBlock Text="Показаны ленты текущего слияния; полный список серий — во вкладке «Серии и файлы»."
+                               Classes="caption"
+                               FontSize="10"
+                               TextWrapping="Wrap" />
+                  </StackPanel>
 
-              <Border Grid.Column="1"
-                      Classes="innerCard"
-                      Padding="8"
-                      Width="150"
-                      VerticalAlignment="Top"
-                      Margin="0,40,0,0">
-                <StackPanel Spacing="5">
-                  <TextBlock Text="→" FontSize="30" HorizontalAlignment="Center"
-                             Foreground="{DynamicResource AccentBrush}" />
-                  <TextBlock Text="слияние" Classes="caption" HorizontalAlignment="Center" />
-                  <TextBlock Text="{Binding MergePlanText}"
+                  <TextBlock Grid.Row="1"
+                             Text="Ленты появятся после первого шага сортировки."
                              Classes="caption"
-                             TextWrapping="Wrap"
-                             TextAlignment="Center" />
-                </StackPanel>
-              </Border>
+                             HorizontalAlignment="Center"
+                             VerticalAlignment="Center"
+                             IsVisible="{Binding !HasTapes}" />
 
-              <Border Grid.Column="2" Classes="innerCard" Padding="10" MinHeight="220">
-                <Grid RowDefinitions="Auto,*" RowSpacing="6">
-                  <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Text="Выходные серии" FontWeight="SemiBold" />
-                    <TextBlock Grid.Column="1" Text="{Binding OutputRunsSummary}" Classes="caption" />
-                  </Grid>
-                  <ScrollViewer Grid.Row="1" MaxHeight="360" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <ItemsControl ItemsSource="{Binding OutputRuns}">
+                  <ScrollViewer Grid.Row="1"
+                                MaxHeight="430"
+                                VerticalScrollBarVisibility="Auto"
+                                HorizontalScrollBarVisibility="Disabled"
+                                IsVisible="{Binding HasTapes}">
+                    <controls:TapeItemsControl ItemsSource="{Binding Tapes}"
+                                               MoveDurationMs="{Binding Playback.StepDelayMilliseconds}">
                       <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
-                          <StackPanel />
+                          <StackPanel Spacing="8" />
                         </ItemsPanelTemplate>
                       </ItemsControl.ItemsPanel>
                       <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                          <Border Classes="runCard"
-                                  Classes.output="{Binding IsOutput}"
-                                  Classes.active="{Binding IsActive}"
-                                  Margin="0,0,0,8">
-                            <StackPanel Spacing="2">
-                              <Grid ColumnDefinitions="*,Auto">
-                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12" />
-                                <TextBlock Grid.Column="1" Text="{Binding FileName}" Classes="caption" FontSize="9" />
-                              </Grid>
-                              <TextBlock Text="{Binding RangeText, StringFormat=Индексы: {0}}" Classes="caption" FontSize="10" />
-                              <TextBlock Text="{Binding CountText}" Classes="caption" FontSize="10" />
-                              <TextBlock Text="{Binding KeysText}" Classes="caption" FontSize="10"
-                                         TextTrimming="CharacterEllipsis" />
+                          <Border Classes="tapeRow" Classes.active="{Binding IsActive}">
+                            <StackPanel Spacing="6">
+                              <StackPanel Spacing="2">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="12" />
+                                  <Border Classes="tapeRole">
+                                    <TextBlock Text="{Binding Role}" FontSize="9" FontWeight="SemiBold" />
+                                  </Border>
+                                  <TextBlock Text="{Binding SeriesLabel}" Classes="caption" FontSize="10" />
+                                </StackPanel>
+                                <TextBlock Text="{Binding Meta}" Classes="caption" FontSize="10" />
+                              </StackPanel>
+
+                              <TextBlock Text="Пустая лента"
+                                         Classes="caption"
+                                         IsVisible="{Binding !HasChips}" />
+
+                              <ItemsControl ItemsSource="{Binding Chips}">
+                                <ItemsControl.ItemsPanel>
+                                  <ItemsPanelTemplate>
+                                    <WrapPanel Orientation="Horizontal" />
+                                  </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                  <DataTemplate>
+                                    <Border Classes="tapeChip"
+                                            Classes.compared="{Binding IsCompared}"
+                                            Classes.moved="{Binding IsMoved}">
+                                      <TextBlock Text="{Binding Text}" FontSize="11" />
+                                    </Border>
+                                  </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                              </ItemsControl>
+
+                              <TextBlock Text="{Binding MoreText}"
+                                         Classes="caption"
+                                         FontSize="10"
+                                         IsVisible="{Binding HasMore}" />
                             </StackPanel>
                           </Border>
                         </DataTemplate>
                       </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                    </controls:TapeItemsControl>
                   </ScrollViewer>
                 </Grid>
-              </Border>
-            </Grid>
+              </TabItem>
+
+              <TabItem Header="Серии и файлы">
+                <Grid ColumnDefinitions="*,150,*" ColumnSpacing="10">
+                  <Border Classes="innerCard" Padding="10" MinHeight="220">
+                    <Grid RowDefinitions="Auto,*" RowSpacing="6">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Text="Входные серии" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="1" Text="{Binding InputRunsSummary}" Classes="caption" />
+                      </Grid>
+                      <ScrollViewer Grid.Row="1" MaxHeight="360" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl ItemsSource="{Binding InputRuns}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                              <StackPanel />
+                            </ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                              <Border Classes="runCard"
+                                      Classes.active="{Binding IsActive}"
+                                      Margin="0,0,0,8">
+                                <StackPanel Spacing="2">
+                                  <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12" />
+                                    <TextBlock Grid.Column="1" Text="{Binding FileName}" Classes="caption" FontSize="9" />
+                                  </Grid>
+                                  <TextBlock Text="{Binding RangeText, StringFormat=Индексы: {0}}" Classes="caption" FontSize="10" />
+                                  <TextBlock Text="{Binding CountText}" Classes="caption" FontSize="10" />
+                                  <TextBlock Text="{Binding KeysText}" Classes="caption" FontSize="10"
+                                             TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                              </Border>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </ScrollViewer>
+                    </Grid>
+                  </Border>
+
+                  <Border Grid.Column="1"
+                          Classes="innerCard"
+                          Padding="8"
+                          Width="150"
+                          VerticalAlignment="Top"
+                          Margin="0,40,0,0">
+                    <StackPanel Spacing="5">
+                      <TextBlock Text="→" FontSize="30" HorizontalAlignment="Center"
+                                 Foreground="{DynamicResource AccentBrush}" />
+                      <TextBlock Text="слияние" Classes="caption" HorizontalAlignment="Center" />
+                      <TextBlock Text="{Binding MergePlanText}"
+                                 Classes="caption"
+                                 TextWrapping="Wrap"
+                                 TextAlignment="Center" />
+                    </StackPanel>
+                  </Border>
+
+                  <Border Grid.Column="2" Classes="innerCard" Padding="10" MinHeight="220">
+                    <Grid RowDefinitions="Auto,*" RowSpacing="6">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Text="Выходные серии" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="1" Text="{Binding OutputRunsSummary}" Classes="caption" />
+                      </Grid>
+                      <ScrollViewer Grid.Row="1" MaxHeight="360" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl ItemsSource="{Binding OutputRuns}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                              <StackPanel />
+                            </ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                              <Border Classes="runCard"
+                                      Classes.output="{Binding IsOutput}"
+                                      Classes.active="{Binding IsActive}"
+                                      Margin="0,0,0,8">
+                                <StackPanel Spacing="2">
+                                  <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12" />
+                                    <TextBlock Grid.Column="1" Text="{Binding FileName}" Classes="caption" FontSize="9" />
+                                  </Grid>
+                                  <TextBlock Text="{Binding RangeText, StringFormat=Индексы: {0}}" Classes="caption" FontSize="10" />
+                                  <TextBlock Text="{Binding CountText}" Classes="caption" FontSize="10" />
+                                  <TextBlock Text="{Binding KeysText}" Classes="caption" FontSize="10"
+                                             TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                              </Border>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </ScrollViewer>
+                    </Grid>
+                  </Border>
+                </Grid>
+              </TabItem>
+            </TabControl>
           </Grid>
         </Border>
 

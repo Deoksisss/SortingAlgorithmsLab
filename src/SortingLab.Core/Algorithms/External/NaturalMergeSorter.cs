@@ -22,7 +22,7 @@ public enum ExternalMergeMode
 /// </summary>
 public sealed class NaturalMergeSorter : IExternalSortAlgorithm
 {
-    private const int PreviewSize = 8;
+    private const int PreviewSize = 16;
     private readonly ExternalMergeMode _mode;
     private int _runCounter;
     private string _tempDirectory = string.Empty;

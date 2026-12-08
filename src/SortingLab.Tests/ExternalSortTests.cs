@@ -329,6 +329,29 @@ public sealed class ExternalSortTests
         }
     }
 
+    [Fact]
+    public async Task RunsExposeRecordPreviewForTapeVisualization()
+    {
+        var table = CreateTable(
+            Enumerable.Range(1, 40).Select(index => (index, $"Страна-{index}", index)).ToArray());
+
+        var (_, steps, root) = await RunAsync(
+            table,
+            new SortKey(2, SortKeyType.Integer, SortDirection.Ascending));
+        try
+        {
+            var completed = Assert.Single(steps, step => step.Kind == ExternalStepKind.RunsCompleted);
+            var run = Assert.Single(completed.Runs!);
+            Assert.Equal(40, run.Count);
+            Assert.Equal(16, run.PreviewRecordIds.Count);
+            Assert.Equal(Enumerable.Range(1, 16), run.PreviewRecordIds);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
     private static CsvTable CreateTable(
         IEnumerable<(int Id, string Name, int Population)> rows,
         IReadOnlyList<string>? areas = null)
