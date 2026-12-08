@@ -11,7 +11,7 @@
         <Grid ColumnDefinitions="*,Auto">
           <StackPanel Spacing="2">
             <TextBlock Text="Таблица и ключ сортировки" Classes="h3" />
-            <TextBlock Text="{Binding AlgorithmInfo.ShortDescription}"
+            <TextBlock Text="Источник данных, фильтры и параметры ключевого столбца."
                        Classes="caption" />
           </StackPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
@@ -35,26 +35,6 @@
                      Text="{Binding SortKeyDescription}"
                      Classes="caption"
                      VerticalAlignment="Center" />
-        </Grid>
-
-        <Grid ColumnDefinitions="270,*" ColumnSpacing="12">
-          <StackPanel Spacing="4">
-            <TextBlock Text="Метод внешней сортировки" Classes="fieldLabel" />
-            <ComboBox ItemsSource="{Binding Algorithms}"
-                      SelectedItem="{Binding SelectedAlgorithm}"
-                      IsEnabled="{Binding IsInputEnabled}">
-              <ComboBox.ItemTemplate>
-                <DataTemplate>
-                  <TextBlock Text="{Binding Name}" />
-                </DataTemplate>
-              </ComboBox.ItemTemplate>
-            </ComboBox>
-          </StackPanel>
-          <Border Grid.Column="1" Classes="innerCard" Padding="10" VerticalAlignment="Bottom">
-            <TextBlock Text="{Binding AlgorithmInfo.Idea}"
-                       Classes="caption"
-                       TextWrapping="Wrap" />
-          </Border>
         </Grid>
 
         <Grid ColumnDefinitions="1.1*,1.1*,1*,1*,Auto" ColumnSpacing="10">
@@ -133,6 +113,28 @@
     <controls:PlaybackPanel Grid.Row="1" DataContext="{Binding Playback}" />
 
     <StackPanel Grid.Row="2" Spacing="12">
+      <Border Classes="card" Padding="14">
+        <Grid ColumnDefinitions="270,*" ColumnSpacing="12">
+          <StackPanel Spacing="4">
+            <TextBlock Text="Метод внешней сортировки" Classes="fieldLabel" />
+            <ComboBox ItemsSource="{Binding Algorithms}"
+                      SelectedItem="{Binding SelectedAlgorithm}"
+                      IsEnabled="{Binding IsInputEnabled}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock Text="{Binding Name}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+          </StackPanel>
+          <Border Grid.Column="1" Classes="innerCard" Padding="10" VerticalAlignment="Bottom">
+            <TextBlock Text="{Binding AlgorithmInfo.Idea}"
+                       Classes="caption"
+                       TextWrapping="Wrap" />
+          </Border>
+        </Grid>
+      </Border>
+
       <Grid RowDefinitions="Auto,*,*" RowSpacing="12">
         <Border Classes="card" Padding="14" MinHeight="280">
           <Grid RowDefinitions="Auto,*" RowSpacing="8">
