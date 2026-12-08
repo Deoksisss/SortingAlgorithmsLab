@@ -14,7 +14,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private string _sectionTitle = "Внутренняя сортировка";
 
     [ObservableProperty]
-    private string _sectionSubtitle = "Odd-Even, Tournament и Gnome Sort: пошаговая визуализация, дерево и журнал операций.";
+    private string _sectionSubtitle = "Odd-Even, Tournament, Gnome и Merge Sort: визуализация, деревья и график временной сложности.";
 
     [ObservableProperty]
     private bool _isInternalSelected = true;
@@ -39,8 +39,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     public TextSortViewModel TextSort { get; }
 
-    public string VersionText => "Практическое задание №4 · C# / Avalonia UI";
-
     [RelayCommand]
     private void Navigate(string section)
     {
@@ -49,7 +47,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             case "external":
                 CurrentSection = ExternalSort;
                 SectionTitle = "Внешняя сортировка";
-                SectionSubtitle = "Natural Merge Sort и External Merge Sort: серии, временные файлы и сохранение результата.";
+                SectionSubtitle = "Natural, Direct и Multiway Merge Sort: серии, файлы, сохранение результата и график сложности.";
                 IsInternalSelected = false;
                 IsExternalSelected = true;
                 IsTextSelected = false;
@@ -58,7 +56,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             case "text":
                 CurrentSection = TextSort;
                 SectionTitle = "Сортировка текста и сравнение алгоритмов";
-                SectionSubtitle = "QuickSort и Radix Sort: частоты слов, замеры времени, таблица и график.";
+                SectionSubtitle = "QuickSort и Radix Sort: визуализация, частоты слов и график временной сложности.";
                 IsInternalSelected = false;
                 IsExternalSelected = false;
                 IsTextSelected = true;
@@ -67,7 +65,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             default:
                 CurrentSection = InternalSort;
                 SectionTitle = "Внутренняя сортировка";
-                SectionSubtitle = "Odd-Even, Tournament и Gnome Sort: пошаговая визуализация, дерево и журнал операций.";
+                SectionSubtitle = "Odd-Even, Tournament, Gnome и Merge Sort: визуализация, деревья и график временной сложности.";
                 IsInternalSelected = true;
                 IsExternalSelected = false;
                 IsTextSelected = false;
@@ -77,7 +75,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     public void Shutdown()
     {
-        InternalSort.Playback.Shutdown();
+        InternalSort.Shutdown();
         ExternalSort.Shutdown();
         TextSort.Shutdown();
     }

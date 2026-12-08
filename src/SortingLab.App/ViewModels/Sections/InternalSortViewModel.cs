@@ -8,6 +8,7 @@ using SortingLab.App.ViewModels.Common;
 using SortingLab.App.Visualization;
 using SortingLab.Core.Abstractions;
 using SortingLab.Core.Algorithms.Internal;
+using SortingLab.Core.Benchmarking;
 using SortingLab.Core.Execution;
 using SortingLab.Core.Models;
 
@@ -16,7 +17,9 @@ namespace SortingLab.App.ViewModels.Sections;
 public sealed partial class InternalSortViewModel : ObservableObject
 {
     private readonly Random _random = new();
+    private readonly List<ComplexitySeries> _benchmarkSeries = new();
     private int[] _input = Array.Empty<int>();
+    private CancellationTokenSource? _experimentCancellation;
 
     [ObservableProperty]
     private AlgorithmChoice? _selectedAlgorithm;
@@ -46,6 +49,9 @@ public sealed partial class InternalSortViewModel : ObservableObject
     private bool _isGnome;
 
     [ObservableProperty]
+    private bool _isMerge;
+
+    [ObservableProperty]
     private int _selectedVisualizationTab;
 
     [ObservableProperty]
@@ -53,6 +59,12 @@ public sealed partial class InternalSortViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _isVisualStateVisible;
+
+    [ObservableProperty]
+    private string _resultPanelTitle = "Результат";
+
+    [ObservableProperty]
+    private MergeLevelsSnapshot? _mergeLevels;
 
     [ObservableProperty]
     private TournamentSnapshot? _tournament;
@@ -72,16 +84,42 @@ public sealed partial class InternalSortViewModel : ObservableObject
     [ObservableProperty]
     private bool _isInputEnabled = true;
 
+    [ObservableProperty]
+    private string _experimentSizesText = "100, 200, 400, 800, 1600";
+
+    [ObservableProperty]
+    private decimal _experimentRepeats = 3;
+
+    [ObservableProperty]
+    private decimal _experimentSeed = 2024;
+
+    [ObservableProperty]
+    private string _experimentStatus = "Запустите эксперименты, чтобы построить график временной сложности.";
+
+    [ObservableProperty]
+    private double _experimentProgress;
+
+    [ObservableProperty]
+    private bool _isExperimentRunning;
+
+    [ObservableProperty]
+    private bool _hasExperimentResults;
+
+    [ObservableProperty]
+    private int _benchmarkRevision;
+
     public InternalSortViewModel()
     {
         var oddEven = new OddEvenSort();
         var tournament = new TournamentSort();
         var gnome = new GnomeSort();
+        var merge = new MergeSort();
         Algorithms = new ObservableCollection<AlgorithmChoice>
         {
             new(oddEven, oddEven.Descriptor),
             new(tournament, tournament.Descriptor),
-            new(gnome, gnome.Descriptor)
+            new(gnome, gnome.Descriptor),
+            new(merge, merge.Descriptor)
         };
 
         _selectedAlgorithm = Algorithms[0];
@@ -110,15 +148,27 @@ public sealed partial class InternalSortViewModel : ObservableObject
 
     public ObservableCollection<ArrayCellViewModel> ResultCells { get; } = new();
 
+    public ObservableCollection<GrowthBenchmarkRowViewModel> BenchmarkRows { get; } = new();
+
+    public IReadOnlyList<ComplexitySeries> BenchmarkSeries => _benchmarkSeries;
+
     public AlgorithmDescriptor? AlgorithmInfo => SelectedAlgorithm?.Descriptor;
+
+    public bool CanEditExperiments => !IsExperimentRunning && !Playback.IsActive;
+
+    public string ExperimentInfo =>
+        "Замеряется время сортировки массивов одинакового размера; генерация не входит во время. " +
+        "Для каждого размера и алгоритма берётся медиана нескольких повторов.";
 
     public bool HasValidationError => !string.IsNullOrWhiteSpace(ValidationMessage);
 
     public string InputHint => IsTournament
         ? "Tournament Sort переносит минимумы в отдельный результирующий массив."
-        : IsGnome
-            ? "Gnome Sort идёт по массиву и возвращается назад, пока соседние элементы стоят неправильно."
-            : "Odd-Even Sort переставляет соседние элементы, пока массив не станет упорядоченным.";
+        : IsMerge
+            ? "Merge Sort рекурсивно делит массив на части, а затем сливает их в отсортированные участки."
+            : IsGnome
+                ? "Gnome Sort идёт по массиву и возвращается назад, пока соседние элементы стоят неправильно."
+                : "Odd-Even Sort переставляет соседние элементы, пока массив не станет упорядоченным.";
 
     [RelayCommand]
     private void Generate()
@@ -214,7 +264,9 @@ public sealed partial class InternalSortViewModel : ObservableObject
         ResultBars.Clear();
         ResultCells.Clear();
         Tournament = null;
+        MergeLevels = null;
         HasResult = false;
+        ResultPanelTitle = "Результат";
         SortedArrayText = string.Empty;
         VisualStateText = string.Empty;
         IsVisualStateVisible = false;
@@ -319,6 +371,100 @@ public sealed partial class InternalSortViewModel : ObservableObject
                 ApplyTreeStates(step.Tournament);
                 break;
 
+            case ArrayStepKind.Split:
+                MergeLevels = step.MergeLevels;
+                ClearHighlights();
+                if (step.RangeStart is { } splitStart && step.RangeEnd is { } splitEnd)
+                {
+                    MarkRange(splitStart, splitEnd, BarState.Range, RowHighlight.Range, preserveSorted: true);
+                    VisualStateText = $"Разделение: {splitStart}–{splitEnd}";
+                    IsVisualStateVisible = true;
+                }
+
+                break;
+
+            case ArrayStepKind.MergeLeaf:
+                MergeLevels = step.MergeLevels;
+                ClearHighlights();
+                if (step.RangeStart is { } leafStart && step.RangeEnd is { } leafEnd)
+                {
+                    MarkRange(leafStart, leafEnd, BarState.Sorted, RowHighlight.Sorted, preserveSorted: false);
+                    VisualStateText = $"Часть {leafStart}–{leafEnd} отсортирована";
+                    IsVisualStateVisible = true;
+                }
+
+                break;
+
+            case ArrayStepKind.MergeStart:
+                MergeLevels = step.MergeLevels;
+                ClearHighlights();
+                ResultBars.Clear();
+                ResultCells.Clear();
+                if (step.RangeStart is { } mergeStart && step.RangeMid is { } mergeMid && step.RangeEnd is { } mergeEnd)
+                {
+                    MarkRange(mergeStart, mergeMid, BarState.LeftRange, RowHighlight.LeftRange, preserveSorted: false);
+                    MarkRange(mergeMid + 1, mergeEnd, BarState.RightRange, RowHighlight.RightRange, preserveSorted: false);
+                    VisualStateText = $"Слияние: {mergeStart}–{mergeMid} + {mergeMid + 1}–{mergeEnd}";
+                    IsVisualStateVisible = true;
+                    ResultPanelTitle = "Буфер слияния";
+                    HasResult = true;
+                }
+
+                break;
+
+            case ArrayStepKind.MergeSelect:
+                ClearHighlights();
+                foreach (var index in step.Indices)
+                {
+                    SetBarState(index, BarState.Active);
+                    SetCellState(index, RowHighlight.Active);
+                }
+
+                break;
+
+            case ArrayStepKind.MergeWrite:
+                ClearHighlights();
+                if (step.ResultIndex is not null && step.ResultValue is not null)
+                {
+                    WriteResult(step.ResultIndex.Value, step.ResultValue.Value);
+                }
+
+                foreach (var index in step.Indices)
+                {
+                    SetBarState(index, BarState.Active);
+                    SetCellState(index, RowHighlight.Active);
+                }
+
+                ResultPanelTitle = "Буфер слияния";
+                HasResult = true;
+                break;
+
+            case ArrayStepKind.MergeCopyBack:
+                ClearHighlights();
+                if (step.ResultIndex is { } targetIndex && step.ResultValue is { } targetValue)
+                {
+                    SetArrayValue(targetIndex, targetValue);
+                    SetBarState(targetIndex, BarState.Active);
+                    SetCellState(targetIndex, RowHighlight.Written);
+                    VisualStateText = $"Возврат в массив: позиция {targetIndex}";
+                    IsVisualStateVisible = true;
+                }
+
+                break;
+
+            case ArrayStepKind.MergeComplete:
+                MergeLevels = step.MergeLevels;
+                ClearHighlights();
+                if (step.RangeStart is { } completeStart && step.RangeEnd is { } completeEnd)
+                {
+                    MarkRange(completeStart, completeEnd, BarState.Sorted, RowHighlight.Sorted, preserveSorted: false);
+                    VisualStateText = $"Слияние {completeStart}–{completeEnd} завершено";
+                    IsVisualStateVisible = true;
+                    ResultPanelTitle = "Результат слияния";
+                }
+
+                break;
+
             case ArrayStepKind.Phase:
             case ArrayStepKind.PassCompleted:
                 ClearHighlights();
@@ -326,11 +472,12 @@ public sealed partial class InternalSortViewModel : ObservableObject
 
             case ArrayStepKind.Completed when step.Snapshot is not null:
                 SortedArrayText = FormatArray(step.Snapshot);
-                if (IsGnome)
+                if (IsGnome || IsMerge)
                 {
                     VisualStateText = "Массив отсортирован";
                     IsVisualStateVisible = true;
                 }
+
                 if (IsTournament)
                 {
                     ResultBars.Clear();
@@ -342,10 +489,28 @@ public sealed partial class InternalSortViewModel : ObservableObject
                     }
 
                     HasResult = true;
+                    ResultPanelTitle = "Результат Tournament Sort";
                     foreach (var cell in Cells)
                     {
                         cell.State = cell.State == RowHighlight.Excluded ? RowHighlight.Excluded : RowHighlight.Sorted;
                     }
+                }
+                else if (IsMerge)
+                {
+                    Bars.Clear();
+                    Cells.Clear();
+                    ResultBars.Clear();
+                    ResultCells.Clear();
+                    for (var index = 0; index < step.Snapshot.Length; index++)
+                    {
+                        Bars.Add(new BarDatum(step.Snapshot[index], BarState.Sorted, index));
+                        Cells.Add(new ArrayCellViewModel(index, step.Snapshot[index], RowHighlight.Sorted));
+                        ResultBars.Add(new BarDatum(step.Snapshot[index], BarState.Result, index));
+                        ResultCells.Add(new ArrayCellViewModel(index, step.Snapshot[index], RowHighlight.Sorted));
+                    }
+
+                    HasResult = true;
+                    ResultPanelTitle = "Отсортированный массив";
                 }
                 else
                 {
@@ -468,6 +633,41 @@ public sealed partial class InternalSortViewModel : ObservableObject
         }
     }
 
+    private void MarkRange(
+        int start,
+        int end,
+        BarState barState,
+        RowHighlight cellState,
+        bool preserveSorted)
+    {
+        start = Math.Max(0, start);
+        end = Math.Min(Bars.Count - 1, end);
+        for (var index = start; index <= end; index++)
+        {
+            if (preserveSorted && Bars[index].State == BarState.Sorted)
+            {
+                continue;
+            }
+
+            SetBarState(index, barState);
+            SetCellState(index, cellState);
+        }
+    }
+
+    private void SetArrayValue(int index, int value)
+    {
+        if (index < 0 || index >= Bars.Count)
+        {
+            return;
+        }
+
+        Bars[index] = Bars[index] with { Value = value };
+        if (index < Cells.Count)
+        {
+            Cells[index].Value = value;
+        }
+    }
+
     private DemonstrationStream CreateStream(CancellationToken cancellationToken)
     {
         var algorithm = SelectedAlgorithm?.Algorithm ?? new OddEvenSort();
@@ -513,14 +713,140 @@ public sealed partial class InternalSortViewModel : ObservableObject
         if (e.PropertyName is nameof(PlaybackViewModel.IsActive) or nameof(PlaybackViewModel.State))
         {
             IsInputEnabled = !Playback.IsActive;
+            OnPropertyChanged(nameof(CanEditExperiments));
+            RunExperimentsCommand.NotifyCanExecuteChanged();
         }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRunExperiments))]
+    private async Task RunExperimentsAsync()
+    {
+        var sizes = ParseSizes(ExperimentSizesText);
+        if (sizes.Count == 0)
+        {
+            ExperimentStatus = "Укажите размеры массивов через запятую или пробел.";
+            return;
+        }
+
+        if (sizes.Any(size => size > 5000))
+        {
+            ExperimentStatus = "Максимальный размер массива в эксперименте — 5 000.";
+            return;
+        }
+
+        var repeats = (int)Math.Clamp(ExperimentRepeats, 1, 20);
+        var seed = (int)Math.Clamp(ExperimentSeed, int.MinValue, int.MaxValue);
+        IsExperimentRunning = true;
+        HasExperimentResults = false;
+        BenchmarkRows.Clear();
+        _benchmarkSeries.Clear();
+        BenchmarkRevision++;
+        ExperimentProgress = 0;
+        ExperimentStatus = "Подготовка…";
+        _experimentCancellation = new CancellationTokenSource();
+        var token = _experimentCancellation.Token;
+
+        try
+        {
+            var progress = new Progress<GrowthBenchmarkProgress>(value =>
+            {
+                ExperimentProgress = value.TotalSteps == 0
+                    ? 0
+                    : value.CompletedSteps * 100.0 / value.TotalSteps;
+                ExperimentStatus = $"{value.Stage} · размер {value.Size:N0} · " +
+                                   $"{value.CompletedSteps}/{value.TotalSteps}";
+            });
+
+            var runner = new InternalBenchmarkRunner();
+            var report = await Task.Run(
+                () => runner.RunAsync(
+                    new InternalBenchmarkOptions(sizes, repeats, WarmupRuns: 1, Seed: seed),
+                    progress,
+                    token),
+                token);
+
+            foreach (var row in report.Rows)
+            {
+                BenchmarkRows.Add(new GrowthBenchmarkRowViewModel(row.Size, row.Timings));
+            }
+
+            BuildSeries(report.Rows);
+            HasExperimentResults = true;
+            BenchmarkRevision++;
+            ExperimentProgress = 100;
+            ExperimentStatus = $"Готово. Размеров: {report.Rows.Count}; медиана из {report.Repeats} замеров.";
+        }
+        catch (OperationCanceledException)
+        {
+            ExperimentStatus = "Эксперименты отменены.";
+        }
+        catch (Exception exception)
+        {
+            ExperimentStatus = $"Ошибка экспериментов: {exception.Message}";
+        }
+        finally
+        {
+            IsExperimentRunning = false;
+            _experimentCancellation?.Dispose();
+            _experimentCancellation = null;
+        }
+    }
+
+    [RelayCommand]
+    private void CancelExperiments() => _experimentCancellation?.Cancel();
+
+    public void Shutdown()
+    {
+        Playback.Shutdown();
+        _experimentCancellation?.Cancel();
+    }
+
+    private void BuildSeries(IReadOnlyList<GrowthBenchmarkRow> rows)
+    {
+        _benchmarkSeries.Clear();
+        if (rows.Count == 0)
+        {
+            return;
+        }
+
+        var algorithmCount = rows[0].Timings.Count;
+        for (var index = 0; index < algorithmCount; index++)
+        {
+            var first = rows[0].Timings[index];
+            var points = rows
+                .Select(row => new ComplexityPoint(row.Size, row.Timings[index].MedianMs))
+                .ToArray();
+            _benchmarkSeries.Add(new ComplexitySeries(first.Name, first.Complexity, points, index));
+        }
+    }
+
+    private static IReadOnlyList<int> ParseSizes(string text)
+    {
+        var separators = new[] { ',', ';', ' ', '\r', '\n', '\t' };
+        return text
+            .Split(separators, StringSplitOptions.RemoveEmptyEntries)
+            .Select(part => int.TryParse(part, out var value) ? value : -1)
+            .Where(value => value > 0)
+            .Distinct()
+            .OrderBy(value => value)
+            .ToArray();
+    }
+
+    private bool CanRunExperiments() => !IsExperimentRunning && !Playback.IsActive;
+
+    partial void OnIsExperimentRunningChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanEditExperiments));
+        RunExperimentsCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnSelectedAlgorithmChanged(AlgorithmChoice? value)
     {
         IsTournament = value?.Descriptor.Id == "tournament";
         IsGnome = value?.Descriptor.Id == "gnome";
+        IsMerge = value?.Descriptor.Id == "merge";
         SelectedVisualizationTab = 0;
+        ResultPanelTitle = IsTournament ? "Результат Tournament Sort" : "Результат";
         OnPropertyChanged(nameof(AlgorithmInfo));
         OnPropertyChanged(nameof(InputHint));
         if (Playback.State != DemoPlaybackState.Idle)

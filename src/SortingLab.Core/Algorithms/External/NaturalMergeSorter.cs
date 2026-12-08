@@ -12,17 +12,17 @@ namespace SortingLab.Core.Algorithms.External;
 public enum ExternalMergeMode
 {
     Natural,
-    Direct
+    Direct,
+    Multiway
 }
 
 /// <summary>
 /// Внешнее слияние с реальными временными файлами.
-/// В режиме Natural ищутся естественные серии, в режиме Direct файл
-/// принудительно разбивается на серии по одному элементу.
+/// Поддерживает естественное, прямое и трёхпутевое многопутевое слияние.
 /// </summary>
 public sealed class NaturalMergeSorter : IExternalSortAlgorithm
 {
-    private const int PreviewSize = 8;
+    private const int PreviewSize = 16;
     private readonly ExternalMergeMode _mode;
     private int _runCounter;
     private string _tempDirectory = string.Empty;
@@ -32,9 +32,12 @@ public sealed class NaturalMergeSorter : IExternalSortAlgorithm
         _mode = mode;
     }
 
-    public AlgorithmDescriptor Descriptor => _mode == ExternalMergeMode.Natural
-        ? NaturalDescriptor
-        : DirectDescriptor;
+    public AlgorithmDescriptor Descriptor => _mode switch
+    {
+        ExternalMergeMode.Direct => DirectDescriptor,
+        ExternalMergeMode.Multiway => MultiwayDescriptor,
+        _ => NaturalDescriptor
+    };
 
     public static AlgorithmDescriptor NaturalDescriptor { get; } = new(
         Id: "natural-merge-external",
@@ -48,15 +51,28 @@ public sealed class NaturalMergeSorter : IExternalSortAlgorithm
         Features: "Устойчива, использует уже существующий порядок, не изменяет исходный CSV, удаляет временные файлы после работы.");
 
     public static AlgorithmDescriptor DirectDescriptor { get; } = new(
-        Id: "external-merge",
-        Name: "External Merge Sort",
+        Id: "direct-merge-external",
+        Name: "Direct Merge Sort",
         Category: "Внешняя сортировка",
-        ShortDescription: "Прямое внешнее слияние: файл разбивается на серии по одному элементу, затем серии попарно сливаются.",
-        Idea: "Прямое слияние не ищет уже готовые серии. Оно принудительно разбивает файл на минимальные серии, а затем многократно сливает соседние серии во временные файлы.",
-        Principle: "Каждая запись сначала образует отдельную серию. Серии попарно сливаются в новые файлы, пока не останется одна упорядоченная серия. При равенстве ключей выбирается левая запись — порядок сохраняется.",
+        ShortDescription: "Прямое слияние: файл принудительно делится на серии по одной записи, затем серии попарно сливаются.",
+        Idea: "Прямое слияние не ищет готовые упорядоченные участки. Каждая запись сначала становится отдельной серией, после чего соседние серии последовательно сливаются в файлах.",
+        Principle: "Серии из одной записи попарно сливаются во временные файлы. Количество серий уменьшается на каждом проходе, пока не останется одна.",
         TimeComplexity: "O(n log n) сравнений и файлового ввода-вывода",
         SpaceComplexity: "O(1) записей в буферах слияния; серии хранятся в файлах",
-        Features: "Устойчива, не зависит от исходного порядка, использует реальные временные файлы, удаляет их после работы.");
+        Features: "Устойчива, не зависит от исходного порядка, использует реальные временные файлы.");
+
+    public static AlgorithmDescriptor MultiwayDescriptor { get; } = new(
+        Id: "multiway-merge-external",
+        Name: "Multiway Merge Sort",
+        Category: "Внешняя сортировка",
+        ShortDescription: "Трёхпутевое слияние: одновременно сливаются три естественные серии, из голов выбирается минимальная запись.",
+        Idea: "Файл разбивается на естественные серии, после чего группы из трёх серий сливаются за один проход. Это уменьшает число проходов по файлам.",
+        Principle: "Для каждой группы из трёх серий одновременно читаются три текущие записи. Минимальная из них пишется в результат; при равенстве выбирается самая левая серия — устойчивость сохраняется.",
+        TimeComplexity: "O(n log₃ R) сравнений и файлового ввода-вывода",
+        SpaceComplexity: "O(1) записей в буферах слияния; метаданные серий",
+        Features: "Устойчива, уменьшает число проходов по сравнению с попарным слиянием, использует реальные файлы.");
+
+    private int GroupSize => _mode == ExternalMergeMode.Multiway ? 3 : 2;
 
     public async Task<ExternalSortResult> SortAsync(
         ExternalSortRequest request,
@@ -126,26 +142,26 @@ public sealed class NaturalMergeSorter : IExternalSortAlgorithm
                 FileName = Path.GetFileName(inputPath)
             }, cancellationToken);
 
-            var runs = _mode == ExternalMergeMode.Natural
-                ? await DetectRunsAsync(inputPath, comparer, context, cancellationToken)
-                : await DetectDirectRunsAsync(inputPath, comparer, context, cancellationToken);
+            var runs = _mode == ExternalMergeMode.Direct
+                ? await DetectDirectRunsAsync(inputPath, comparer, context, cancellationToken)
+                : await DetectRunsAsync(inputPath, comparer, context, cancellationToken);
             var initialRunCount = runs.Count;
             var passCount = 0;
 
             await context.EmitAsync(new ExternalSortStep
             {
                 Kind = ExternalStepKind.RunsCompleted,
-                Title = _mode == ExternalMergeMode.Natural
-                    ? "Естественные серии определены"
-                    : "Серии для прямого слияния созданы",
-                Explanation = _mode == ExternalMergeMode.Natural
-                    ? $"Найдено серий: {runs.Count}. " +
-                      (runs.Count == 1
-                          ? "Весь файл уже образует одну упорядоченную серию, слияние не требуется."
-                          : "Теперь соседние серии будут попарно сливаться.")
-                    : $"Файл разбит на серии по одному элементу: {runs.Count}. " +
-                      "Теперь соседние серии будут попарно сливаться.",
+                Title = _mode == ExternalMergeMode.Direct
+                    ? "Серии для прямого слияния созданы"
+                    : "Естественные серии определены",
+                Explanation = $"Найдено серий: {runs.Count}. " +
+                              (runs.Count == 1
+                                  ? "Весь файл уже образует одну упорядоченную серию, слияние не требуется."
+                                  : _mode == ExternalMergeMode.Multiway
+                                      ? "Теперь группы из трёх серий будут сливаться одновременно."
+                                      : "Теперь соседние серии будут сливаться попарно."),
                 Runs = runs.Select(run => run.ToInfo()).ToArray(),
+                NextRuns = Array.Empty<ExternalRunInfo>(),
                 PassNumber = 0
             }, cancellationToken);
 
@@ -155,33 +171,45 @@ public sealed class NaturalMergeSorter : IExternalSortAlgorithm
                 while (runs.Count > 1)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+                    var inputRuns = runs;
                     var nextRuns = new List<TempRun>();
                     var outputOffset = 0;
 
-                    for (var index = 0; index < runs.Count; index += 2)
+                    for (var index = 0; index < inputRuns.Count; index += GroupSize)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
-                        if (index + 1 >= runs.Count)
+                        var group = inputRuns.Skip(index).Take(GroupSize).ToArray();
+                        if (group.Length == 1)
                         {
-                            var carried = runs[index];
+                            var carried = group[0];
                             carried.StartIndex = outputOffset;
                             carried.EndIndex = outputOffset + carried.Count - 1;
                             outputOffset += carried.Count;
                             nextRuns.Add(carried);
+                            await context.EmitAsync(new ExternalSortStep
+                            {
+                                Kind = ExternalStepKind.MergeCompleted,
+                                Title = $"Серия #{carried.Number} перенесена",
+                                Explanation = "Для этой серии не нашлось пары в текущем проходе, поэтому она переходит в следующий проход без изменений.",
+                                Runs = inputRuns.Select(run => run.ToInfo()).ToArray(),
+                                NextRuns = nextRuns.Select(run => run.ToInfo()).ToArray(),
+                                TargetRunNumber = carried.Number,
+                                PassNumber = pass
+                            }, cancellationToken);
                             continue;
                         }
 
-                        var merged = await MergePairAsync(
-                            runs[index],
-                            runs[index + 1],
+                        var merged = await MergeGroupAsync(
+                            group,
                             pass,
                             outputOffset,
                             comparer,
                             context,
+                            inputRuns,
+                            nextRuns,
                             cancellationToken);
 
                         outputOffset += merged.Count;
-                        nextRuns.Add(merged);
                     }
 
                     runs = nextRuns;
@@ -193,8 +221,11 @@ public sealed class NaturalMergeSorter : IExternalSortAlgorithm
                         Explanation = $"Получено серий: {runs.Count}. " +
                                       (runs.Count == 1
                                           ? "Осталась одна серия — сортировка завершена."
-                                          : "Серии снова будут слиты попарно."),
-                        Runs = runs.Select(run => run.ToInfo()).ToArray(),
+                                          : _mode == ExternalMergeMode.Multiway
+                                              ? "Серии снова будут сливаться группами по три."
+                                              : "Серии снова будут сливаться попарно."),
+                        Runs = inputRuns.Select(run => run.ToInfo()).ToArray(),
+                        NextRuns = runs.Select(run => run.ToInfo()).ToArray(),
                         PassNumber = pass
                     }, cancellationToken);
 
@@ -342,6 +373,7 @@ public sealed class NaturalMergeSorter : IExternalSortAlgorithm
             Title = "Разбиение на серии",
             Explanation = "Прямое слияние не ищет готовый порядок: каждая запись становится отдельной начальной серией.",
             Runs = Array.Empty<ExternalRunInfo>(),
+            NextRuns = Array.Empty<ExternalRunInfo>(),
             PassNumber = 0
         }, cancellationToken);
 
@@ -396,7 +428,7 @@ public sealed class NaturalMergeSorter : IExternalSortAlgorithm
         }
     }
 
-    private async Task FinishRunAsync(
+    private static async Task FinishRunAsync(
         TempRun run,
         List<TempRun> runs,
         ExternalSortContext context,
@@ -406,27 +438,29 @@ public sealed class NaturalMergeSorter : IExternalSortAlgorithm
         await run.Writer.DisposeAsync();
         runs.Add(run);
 
+        if (!context.IsTracing)
+        {
+            return;
+        }
+
         await context.EmitAsync(new ExternalSortStep
         {
             Kind = ExternalStepKind.RunDetected,
-            Title = _mode == ExternalMergeMode.Natural
-                ? $"Найдена серия #{run.Number}"
-                : $"Создана серия #{run.Number}",
-            Explanation = _mode == ExternalMergeMode.Natural
-                ? $"Серия #{run.Number}: записей {run.Count}, диапазон {run.StartIndex}–{run.EndIndex}, ключи от «{run.FirstKey}» до «{run.LastKey}»."
-                : $"Прямое слияние: серия #{run.Number} из одного элемента, ключ «{run.FirstKey}».",
+            Title = $"Найдена серия #{run.Number}",
+            Explanation = $"Серия #{run.Number}: записей {run.Count}, диапазон {run.StartIndex}–{run.EndIndex}, ключи от «{run.FirstKey}» до «{run.LastKey}».",
             Runs = runs.Select(item => item.ToInfo()).ToArray(),
             PassNumber = 0
         }, cancellationToken);
     }
 
-    private async Task<TempRun> MergePairAsync(
-        TempRun leftRun,
-        TempRun rightRun,
+    private async Task<TempRun> MergeGroupAsync(
+        IReadOnlyList<TempRun> group,
         int pass,
         int outputOffset,
         SortKeyComparer comparer,
         ExternalSortContext context,
+        IReadOnlyList<TempRun> allInputRuns,
+        List<TempRun> completedOutputs,
         CancellationToken cancellationToken)
     {
         var number = ++_runCounter;
@@ -442,149 +476,190 @@ public sealed class NaturalMergeSorter : IExternalSortAlgorithm
             LastKey = "—"
         };
 
+        var groupNumbers = group.Select(run => run.Number).ToArray();
+        // Снимки всех входных серий нужны только визуализации: при замерах
+        // они превращали бы линейный проход в квадратичный по памяти.
+        var inputInfos = context.IsTracing
+            ? allInputRuns.Select(run => run.ToInfo()).ToArray()
+            : Array.Empty<ExternalRunInfo>();
+        var outputInfos = context.IsTracing
+            ? completedOutputs.Select(run => run.ToInfo()).ToArray()
+            : Array.Empty<ExternalRunInfo>();
+
         await context.EmitAsync(new ExternalSortStep
         {
             Kind = ExternalStepKind.MergeStarted,
-            Title = $"Слияние серий #{leftRun.Number} и #{rightRun.Number}",
-            Explanation = $"Начинаем слияние: слева {leftRun.Count} записей, справа {rightRun.Count} записей. Результат пишется в серию #{number}.",
-            LeftRunNumber = leftRun.Number,
-            RightRunNumber = rightRun.Number,
+            Title = group.Count == 2
+                ? $"Слияние серий #{group[0].Number} и #{group[1].Number}"
+                : $"Слияние серий #{group[0].Number}, #{group[1].Number} и #{group[2].Number}",
+            Explanation = $"Начинаем слияние {group.Count} серий. Результат пишется в файл run-{number:D4}.jsonl. " +
+                          $"Вход: {string.Join(", ", group.Select(run => $"#{run.Number} ({run.Count} записей)"))}.",
+            Runs = inputInfos,
+            NextRuns = outputInfos,
+            ActiveRunNumbers = groupNumbers,
+            TargetRunNumber = number,
+            LeftRunNumber = group[0].Number,
+            RightRunNumber = group.Count > 1 ? group[1].Number : null,
             PassNumber = pass
         }, cancellationToken);
 
-        var leftEnumerator = ReadTempRecordsAsync(leftRun.Path, cancellationToken).GetAsyncEnumerator(cancellationToken);
-        var rightEnumerator = ReadTempRecordsAsync(rightRun.Path, cancellationToken).GetAsyncEnumerator(cancellationToken);
+        var enumerators = new List<IAsyncEnumerator<CsvRecord>>();
+        var heads = new CsvRecord?[group.Count];
         var outputIndex = 0;
 
         try
         {
-            var hasLeft = await leftEnumerator.MoveNextAsync();
-            if (hasLeft)
+            for (var index = 0; index < group.Count; index++)
             {
-                context.CountRead();
+                var enumerator = ReadTempRecordsAsync(group[index].Path, cancellationToken)
+                    .GetAsyncEnumerator(cancellationToken);
+                enumerators.Add(enumerator);
+                if (await enumerator.MoveNextAsync())
+                {
+                    heads[index] = enumerator.Current;
+                    context.CountRead();
+                }
             }
 
-            var hasRight = await rightEnumerator.MoveNextAsync();
-            if (hasRight)
-            {
-                context.CountRead();
-            }
-
-            while (hasLeft || hasRight)
+            while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                CsvRecord chosen;
-                string explanation;
-                bool chooseLeft;
-
-                if (hasLeft && hasRight)
+                var active = Enumerable.Range(0, group.Count)
+                    .Where(index => heads[index] is not null)
+                    .ToArray();
+                if (active.Length == 0)
                 {
-                    var left = leftEnumerator.Current;
-                    var right = rightEnumerator.Current;
-                    var comparison = comparer.Compare(left, right);
-                    context.CountComparison();
-                    var leftKey = comparer.FormatKey(left);
-                    var rightKey = comparer.FormatKey(right);
+                    break;
+                }
 
-                    await context.EmitAsync(new ExternalSortStep
+                var chosen = active[0];
+                if (active.Length > 1)
+                {
+                    for (var candidateIndex = 1; candidateIndex < active.Length; candidateIndex++)
                     {
-                        Kind = ExternalStepKind.Compare,
-                        Title = "Сравнение записей",
-                        Explanation = comparison <= 0
-                            ? $"Сравниваем ключи «{leftKey}» и «{rightKey}». Левый ключ не больше правого, поэтому выбираем левую запись."
-                            : $"Сравниваем ключи «{leftKey}» и «{rightKey}». Правый ключ меньше, поэтому выбираем правую запись.",
-                        LeftRecordId = left.Id,
-                        RightRecordId = right.Id,
-                        LeftKey = leftKey,
-                        RightKey = rightKey,
-                        LeftRunNumber = leftRun.Number,
-                        RightRunNumber = rightRun.Number,
-                        PassNumber = pass
-                    }, cancellationToken);
+                        var candidate = active[candidateIndex];
+                        var leftRecord = heads[chosen]!;
+                        var rightRecord = heads[candidate]!;
+                        var comparison = comparer.Compare(leftRecord, rightRecord);
+                        context.CountComparison();
 
-                    chooseLeft = comparison <= 0;
-                    chosen = chooseLeft ? left : right;
-                    explanation = $"Запись #{chosen.Id} выбрана и записывается в серию #{number}.";
+                        var candidateKeys = active
+                            .Select(index => comparer.FormatKey(heads[index]!))
+                            .ToArray();
+                        var candidateIds = active
+                            .Select(index => heads[index]!.Id)
+                            .ToArray();
+
+                        await context.EmitAsync(new ExternalSortStep
+                        {
+                            Kind = ExternalStepKind.Compare,
+                            Title = "Сравнение записей",
+                            Explanation = comparison <= 0
+                                ? $"Сравниваем головы серий. Ключ «{candidateKeys[Array.IndexOf(active, chosen)]}» не больше «{candidateKeys[candidateIndex]}», поэтому текущий кандидат остаётся."
+                                : $"Сравниваем головы серий. Ключ «{candidateKeys[candidateIndex]}» меньше, поэтому новым кандидатом становится эта запись.",
+                            LeftRecordId = leftRecord.Id,
+                            RightRecordId = rightRecord.Id,
+                            LeftKey = candidateKeys[Array.IndexOf(active, chosen)],
+                            RightKey = candidateKeys[candidateIndex],
+                            CandidateRecordIds = candidateIds,
+                            CandidateKeys = candidateKeys,
+                            LeftRunNumber = group[chosen].Number,
+                            RightRunNumber = group[candidate].Number,
+                            TargetRunNumber = number,
+                            Runs = inputInfos,
+                            NextRuns = outputInfos,
+                            PassNumber = pass
+                        }, cancellationToken);
+
+                        if (comparison > 0)
+                        {
+                            chosen = candidate;
+                        }
+                    }
                 }
-                else if (hasLeft)
-                {
-                    chosen = leftEnumerator.Current;
-                    chooseLeft = true;
-                    explanation = "Правая серия закончилась: переносим оставшиеся записи левой серии.";
-                }
-                else
-                {
-                    chosen = rightEnumerator.Current;
-                    chooseLeft = false;
-                    explanation = "Левая серия закончилась: переносим оставшиеся записи правой серии.";
-                }
+
+                var chosenRecord = heads[chosen]!;
+                var chosenKey = comparer.FormatKey(chosenRecord);
+                var activeKeys = active
+                    .Select(index => comparer.FormatKey(heads[index]!))
+                    .ToArray();
+                var activeIds = active
+                    .Select(index => heads[index]!.Id)
+                    .ToArray();
 
                 await context.EmitAsync(new ExternalSortStep
                 {
                     Kind = ExternalStepKind.Select,
                     Title = "Выбор записи",
-                    Explanation = explanation,
-                    WrittenRecordId = chosen.Id,
-                    LeftRecordId = hasLeft ? leftEnumerator.Current.Id : null,
-                    RightRecordId = hasRight ? rightEnumerator.Current.Id : null,
+                    Explanation = $"Выбираем минимальную голову: запись #{chosenRecord.Id} (ключ «{chosenKey}») из серии #{group[chosen].Number}.",
+                    WrittenRecordId = chosenRecord.Id,
+                    LeftRecordId = chosenRecord.Id,
+                    LeftKey = chosenKey,
+                    CandidateRecordIds = activeIds,
+                    CandidateKeys = activeKeys,
+                    LeftRunNumber = group[chosen].Number,
+                    TargetRunNumber = number,
+                    Runs = inputInfos,
+                    NextRuns = outputInfos,
                     PassNumber = pass
                 }, cancellationToken);
 
-                await WriteTempRecordAsync(output.Writer, chosen, cancellationToken);
+                await WriteTempRecordAsync(output.Writer, chosenRecord, cancellationToken);
                 context.CountWrite();
                 output.Count++;
                 output.EndIndex = output.StartIndex + output.Count - 1;
                 if (output.Count == 1)
                 {
-                    output.FirstKey = comparer.FormatKey(chosen);
+                    output.FirstKey = chosenKey;
                 }
 
-                output.LastKey = comparer.FormatKey(chosen);
+                output.LastKey = chosenKey;
                 if (output.PreviewRecordIds.Count < PreviewSize)
                 {
-                    output.PreviewRecordIds.Add(chosen.Id);
+                    output.PreviewRecordIds.Add(chosenRecord.Id);
                 }
 
                 await context.EmitAsync(new ExternalSortStep
                 {
                     Kind = ExternalStepKind.WriteRecord,
                     Title = "Запись в результат",
-                    Explanation = $"{explanation} Позиция в новой серии: {outputIndex}.",
-                    WrittenRecordId = chosen.Id,
+                    Explanation = $"Запись #{chosenRecord.Id} записана в файл run-{number:D4}.jsonl на позицию {outputIndex}.",
+                    WrittenRecordId = chosenRecord.Id,
                     OutputIndex = outputIndex,
+                    TargetRunNumber = number,
+                    Runs = inputInfos,
+                    NextRuns = outputInfos,
                     PassNumber = pass
                 }, cancellationToken);
 
                 outputIndex++;
 
-                if (chooseLeft && hasLeft)
+                if (await enumerators[chosen].MoveNextAsync())
                 {
-                    hasLeft = await leftEnumerator.MoveNextAsync();
-                    if (hasLeft)
-                    {
-                        context.CountRead();
-                    }
+                    heads[chosen] = enumerators[chosen].Current;
+                    context.CountRead();
                 }
-                else if (!chooseLeft && hasRight)
+                else
                 {
-                    hasRight = await rightEnumerator.MoveNextAsync();
-                    if (hasRight)
-                    {
-                        context.CountRead();
-                    }
+                    heads[chosen] = null;
                 }
             }
 
             await output.Writer.FlushAsync(cancellationToken);
-
+            completedOutputs.Add(output);
             await context.EmitAsync(new ExternalSortStep
             {
                 Kind = ExternalStepKind.MergeCompleted,
-                Title = $"Слияние серий #{leftRun.Number} и #{rightRun.Number} завершено",
+                Title = "Слияние завершено",
                 Explanation = $"Получена серия #{number}: записей {output.Count}, ключи от «{output.FirstKey}» до «{output.LastKey}».",
-                Runs = new[] { output.ToInfo() },
-                LeftRunNumber = leftRun.Number,
-                RightRunNumber = rightRun.Number,
+                Runs = inputInfos,
+                NextRuns = context.IsTracing
+                    ? completedOutputs.Select(run => run.ToInfo()).ToArray()
+                    : Array.Empty<ExternalRunInfo>(),
+                ActiveRunNumbers = groupNumbers,
+                TargetRunNumber = number,
+                LeftRunNumber = group[0].Number,
+                RightRunNumber = group.Count > 1 ? group[1].Number : null,
                 PassNumber = pass
             }, cancellationToken);
 
@@ -592,12 +667,14 @@ public sealed class NaturalMergeSorter : IExternalSortAlgorithm
         }
         finally
         {
-            await leftEnumerator.DisposeAsync();
-            await rightEnumerator.DisposeAsync();
+            foreach (var enumerator in enumerators)
+            {
+                await enumerator.DisposeAsync();
+            }
+
             await output.Writer.DisposeAsync();
         }
     }
-
     private static StreamWriter CreateWriter(string path) =>
         new(new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None),
             new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));

@@ -239,27 +239,47 @@ public sealed class ExternalSortTests
         }
     }
 
-    [Fact]
-    public async Task ExternalMergeSort_CreatesOneElementRunsAndSorts()
+    [Theory]
+    [InlineData(ExternalMergeMode.Natural)]
+    [InlineData(ExternalMergeMode.Direct)]
+    [InlineData(ExternalMergeMode.Multiway)]
+    public async Task AllMergeModes_SortAndExposeTwoRunBlocks(ExternalMergeMode mode)
     {
         var table = CreateTable(new[]
         {
-            (1, "Альфа", 10), (2, "Бета", 20), (3, "Гамма", 30), (4, "Дельта", 40), (5, "Эпсилон", 50)
+            (1, "Альфа", 60), (2, "Бета", 50), (3, "Гамма", 40),
+            (4, "Дельта", 30), (5, "Эпсилон", 20), (6, "Зета", 10)
         });
 
         var (result, steps, root) = await RunAsync(
             table,
             new SortKey(2, SortKeyType.Integer, SortDirection.Ascending),
-            new ExternalMergeSorter());
+            mode);
         try
         {
-            Assert.Equal(5, result.InitialRunCount);
+            Assert.Equal(new[] { 6, 5, 4, 3, 2, 1 }, result.SortedRecords.Select(record => record.Id));
+            Assert.True(result.InitialRunCount > 1);
             Assert.True(result.PassCount > 0);
-            Assert.Equal(new[] { 1, 2, 3, 4, 5 }, result.SortedRecords.Select(record => record.Id));
-            Assert.Contains(steps, step =>
-                step.Kind == ExternalStepKind.RunDetected &&
-                step.Explanation.Contains("из одного элемента", StringComparison.Ordinal));
-            Assert.False(Directory.Exists(result.TempDirectory));
+
+            var mergeStarted = steps.Where(step => step.Kind == ExternalStepKind.MergeStarted).ToArray();
+            Assert.NotEmpty(mergeStarted);
+            Assert.All(mergeStarted, step =>
+            {
+                Assert.NotNull(step.Runs);
+                Assert.NotNull(step.NextRuns);
+                Assert.NotNull(step.ActiveRunNumbers);
+                Assert.InRange(step.ActiveRunNumbers!.Count, 2, 3);
+                Assert.NotNull(step.TargetRunNumber);
+            });
+
+            var mergeCompleted = steps.Where(step => step.Kind == ExternalStepKind.MergeCompleted).ToArray();
+            Assert.NotEmpty(mergeCompleted);
+            Assert.All(mergeCompleted, step => Assert.NotNull(step.NextRuns));
+
+            if (mode == ExternalMergeMode.Multiway)
+            {
+                Assert.Contains(mergeStarted, step => step.ActiveRunNumbers!.Count == 3);
+            }
         }
         finally
         {
@@ -267,8 +287,10 @@ public sealed class ExternalSortTests
         }
     }
 
-    [Fact]
-    public async Task ExternalMergeSort_IsStableForEqualKeys()
+    [Theory]
+    [InlineData(ExternalMergeMode.Direct)]
+    [InlineData(ExternalMergeMode.Multiway)]
+    public async Task DirectAndMultiway_KeepEqualKeysStable(ExternalMergeMode mode)
     {
         var table = CreateTable(new[]
         {
@@ -278,7 +300,7 @@ public sealed class ExternalSortTests
         var (result, _, root) = await RunAsync(
             table,
             new SortKey(2, SortKeyType.Integer, SortDirection.Ascending),
-            new ExternalMergeSorter());
+            mode);
         try
         {
             Assert.Equal(new[] { 1, 3, 2, 4 }, result.SortedRecords.Select(record => record.Id));
@@ -290,12 +312,44 @@ public sealed class ExternalSortTests
     }
 
     [Fact]
-    public void ExternalAlgorithmsHaveDistinctDescriptors()
+    public async Task DirectMode_StartsWithSingleRecordRuns()
     {
-        Assert.NotEqual(
-            new NaturalMergeSorter().Descriptor.Id,
-            new ExternalMergeSorter().Descriptor.Id);
-        Assert.Equal("external-merge", new ExternalMergeSorter().Descriptor.Id);
+        var table = CreateTable(new[] { (1, "Альфа", 30), (2, "Бета", 20), (3, "Гамма", 10) });
+        var (result, _, root) = await RunAsync(
+            table,
+            new SortKey(2, SortKeyType.Integer, SortDirection.Ascending),
+            ExternalMergeMode.Direct);
+        try
+        {
+            Assert.Equal(3, result.InitialRunCount);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public async Task RunsExposeRecordPreviewForTapeVisualization()
+    {
+        var table = CreateTable(
+            Enumerable.Range(1, 40).Select(index => (index, $"Страна-{index}", index)).ToArray());
+
+        var (_, steps, root) = await RunAsync(
+            table,
+            new SortKey(2, SortKeyType.Integer, SortDirection.Ascending));
+        try
+        {
+            var completed = Assert.Single(steps, step => step.Kind == ExternalStepKind.RunsCompleted);
+            var run = Assert.Single(completed.Runs!);
+            Assert.Equal(40, run.Count);
+            Assert.Equal(16, run.PreviewRecordIds.Count);
+            Assert.Equal(Enumerable.Range(1, 16), run.PreviewRecordIds);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
     }
 
     private static CsvTable CreateTable(
@@ -322,11 +376,11 @@ public sealed class ExternalSortTests
     private static async Task<(ExternalSortResult Result, IReadOnlyList<ExternalSortStep> Steps, string Root)> RunAsync(
         CsvTable table,
         SortKey key,
-        IExternalSortAlgorithm? algorithm = null)
+        ExternalMergeMode mode = ExternalMergeMode.Natural)
     {
         var root = CreateRoot();
         var sink = new CollectingStepSink<ExternalSortStep>();
-        var result = await (algorithm ?? new NaturalMergeSorter()).SortAsync(
+        var result = await new NaturalMergeSorter(mode).SortAsync(
             new ExternalSortRequest(table.Headers, table.Records, key, root),
             sink);
         return (result, sink.Steps, root);
