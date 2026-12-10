@@ -71,6 +71,28 @@
 
       <controls:PlaybackPanel DataContext="{Binding Playback}" ShowSpeedControl="False" />
 
+      <Border Classes="card" Padding="14">
+        <Grid ColumnDefinitions="270,*" ColumnSpacing="12">
+          <StackPanel Spacing="4">
+            <TextBlock Text="Алгоритм сортировки слов" Classes="fieldLabel" />
+            <ComboBox ItemsSource="{Binding Algorithms}"
+                      SelectedItem="{Binding SelectedAlgorithm}"
+                      IsEnabled="{Binding CanEditText}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock Text="{Binding Name}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+          </StackPanel>
+          <Border Grid.Column="1" Classes="innerCard" Padding="10" VerticalAlignment="Bottom">
+            <TextBlock Text="{Binding AlgorithmInfo.Idea}"
+                       Classes="caption"
+                       TextWrapping="Wrap" />
+          </Border>
+        </Grid>
+      </Border>
+
       <Border Classes="card" Padding="16">
         <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="10">
           <StackPanel Spacing="2">
@@ -238,24 +260,6 @@
               </StackPanel>
               <Border Grid.Column="1" Classes="pill" VerticalAlignment="Top">
                 <TextBlock Text="Запуск и скорость — в панели визуализации" FontSize="10" />
-              </Border>
-            </Grid>
-
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-              <StackPanel Spacing="4">
-                <TextBlock Text="Алгоритм" Classes="fieldLabel" />
-                <ComboBox ItemsSource="{Binding Algorithms}"
-                          SelectedItem="{Binding SelectedAlgorithm}"
-                          IsEnabled="{Binding CanEditText}">
-                  <ComboBox.ItemTemplate>
-                    <DataTemplate>
-                      <TextBlock Text="{Binding Name}" />
-                    </DataTemplate>
-                  </ComboBox.ItemTemplate>
-                </ComboBox>
-              </StackPanel>
-              <Border Grid.Column="1" Classes="pill" VerticalAlignment="Bottom" Margin="0,0,0,7">
-                <TextBlock Text="{Binding SortElapsedText, StringFormat=Время: {0}}" FontSize="10" />
               </Border>
             </Grid>
 
